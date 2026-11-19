@@ -67,9 +67,14 @@ public final class PreviewContext implements Disposable {
 
 	/** 種別ごとのデモ画面を作り、スキンを読み込んで Timer=0 から開始する。読み込めなければ null */
 	public Skin load(MainController main, SkinType type, SkinConfig config) {
+		return load(main, type, config, false);
+	}
+
+	/** restrictEffects が true なら、スキンの Lua をスキンフォルダ内のサンドボックスで読み込む */
+	public Skin load(MainController main, SkinType type, SkinConfig config, boolean restrictEffects) {
 		return PreviewGuard.call(sandbox, () -> {
 			final MainState demo = PreviewStates.create(main, this, type);
-			final Skin skin = SkinLoader.load(demo, type, config);
+			final Skin skin = SkinLoader.loadConfigurationPreview(demo, type, config, restrictEffects);
 			if (skin == null) {
 				demo.dispose();
 				return null;
