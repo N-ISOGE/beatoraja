@@ -1,5 +1,6 @@
 package bms.player.beatoraja.skin;
 
+import bms.player.beatoraja.skin.lua.SkinLuaAccessor;
 import bms.player.beatoraja.*;
 import bms.player.beatoraja.skin.json.JSONSkinLoader;
 import bms.player.beatoraja.skin.lr2.LR2SkinCSVLoader;
@@ -27,6 +28,7 @@ public abstract class SkinLoader {
      */
     private static PixmapResourcePool resource;
     private static final ThreadLocal<PixmapResourcePool> previewResources = new ThreadLocal<>();
+    private static final ThreadLocal<Path> previewSkinRoot = new ThreadLocal<>();
 
     public static void initPixmapResourcePool(int gen) {
     	if(resource != null) {
@@ -103,7 +105,7 @@ public abstract class SkinLoader {
     }
 
     public static Skin load(MainState state, SkinType skinType, SkinConfig sc) {
-        return load(state, skinType, sc, true);
+        return load(state, skinType, sc, true, null);
     }
 
     public static Skin loadPracticePreview(MainState state, SkinType skinType, SkinConfig sc) {
@@ -111,7 +113,7 @@ public abstract class SkinLoader {
         var temporary = new PixmapResourcePool();
         previewResources.set(temporary);
         try {
-            return load(state, skinType, sc, false);
+            return load(state, skinType, sc, false, null);
         } finally {
             if (previous == null) previewResources.remove();
             else previewResources.set(previous);
@@ -119,13 +121,32 @@ public abstract class SkinLoader {
         }
     }
 
-    private static Skin load(MainState state, SkinType skinType, SkinConfig sc, boolean ageCache) {
+    public static Skin loadConfigurationPreview(MainState state, SkinType type, SkinConfig skinConfig, boolean restrictEffects) {
+        Config config = state.resource.getConfig();
+        if (!restrictEffects) return load(state, type, skinConfig);
+        if (skinConfig == null || !skinConfig.validate()) return null;
+        Path previous = previewSkinRoot.get();
+        try {
+            Path root = Path.of(config.getSkinpath()).toAbsolutePath().normalize();
+            Path entry = SkinPathPolicy.requireInside(root, Path.of(skinConfig.getPath()));
+            Path assetRoot = entry.toString().endsWith(".lr2skin") ? root : entry.getParent();
+            previewSkinRoot.set(assetRoot);
+            return load(state, type, skinConfig, false, entry.getParent());
+        } catch (java.io.IOException | InvalidPathException e) {
+            return null;
+        } finally {
+            if (previous == null) previewSkinRoot.remove();
+            else previewSkinRoot.set(previous);
+        }
+    }
+
+    private static Skin load(MainState state, SkinType skinType, SkinConfig sc, boolean ageCache, Path sandboxRoot) {
         if (sc == null || !sc.validate()) {
             return null;
         }
         final SkinLoadEvents.Load event = new SkinLoadEvents.Load();
         event.begin();
-        final Skin skin = loadUntimed(state, skinType, sc, ageCache);
+        final Skin skin = loadUntimed(state, skinType, sc, ageCache, sandboxRoot);
         event.end();
         if (event.shouldCommit()) {
             event.skinType = String.valueOf(skinType);
@@ -138,15 +159,17 @@ public abstract class SkinLoader {
         return skin;
     }
 
-    private static Skin loadUntimed(MainState state, SkinType skinType, SkinConfig sc, boolean ageCache) {
+    private static Skin loadUntimed(MainState state, SkinType skinType, SkinConfig sc, boolean ageCache, Path sandboxRoot) {
         final PlayerResource resource = state.resource;
         try {
             Skin skin;
             if (sc.getPath().endsWith(".json")) {
-                JSONSkinLoader sl = new JSONSkinLoader(state, resource.getConfig());
+                JSONSkinLoader sl = sandboxRoot == null ? new JSONSkinLoader(state, resource.getConfig())
+                        : new JSONSkinLoader(state, resource.getConfig(), new SkinLuaAccessor(true, sandboxRoot));
                 skin = sl.loadSkin(Paths.get(sc.getPath()), skinType, sc.getProperties());
             } else if (sc.getPath().endsWith(".luaskin")) {
-                LuaSkinLoader loader = new LuaSkinLoader(state, resource.getConfig());
+                LuaSkinLoader loader = sandboxRoot == null ? new LuaSkinLoader(state, resource.getConfig())
+                        : new LuaSkinLoader(state, resource.getConfig(), sandboxRoot);
                 skin = loader.loadSkin(Paths.get(sc.getPath()), skinType, sc.getProperties());
             } else {
                 LR2SkinHeaderLoader loader = new LR2SkinHeaderLoader(resource.getConfig());
@@ -188,11 +211,13 @@ public abstract class SkinLoader {
     }
 
     public static File getPath(String imagepath, ObjectMap<String, String> filemap) {
+        imagepath = imagepath.replace('\\', '/');
         File imagefile = new File(imagepath);
-        for (String key : filemap.keys()) {
-            if (imagepath.startsWith(key)) {
+        for (String storedKey : filemap.keys()) {
+            String key = storedKey.replace('\\', '/');
+            if (imagepath.regionMatches(true, 0, key, 0, key.length())) {
                 String foot = imagepath.substring(key.length());
-                String filename = filemap.get(key);
+                String filename = filemap.get(storedKey);
                 int wildcard = key.lastIndexOf('*');
                 int basename = key.lastIndexOf('/', wildcard < 0 ? key.length() - 1 : wildcard) + 1;
                 // The UI stores full filenames; retain the old prefix for legacy suffix-only values.
@@ -205,28 +230,28 @@ public abstract class SkinLoader {
             }
         }
         if (imagepath.contains("*")) {
-            String ext = imagepath.substring(imagepath.lastIndexOf("*") + 1);
-            if(imagepath.contains("|")) {
-                if(imagepath.length() > imagepath.lastIndexOf('|') + 1) {
-                    ext = imagepath.substring(imagepath.lastIndexOf("*") + 1, imagepath.indexOf('|')) + imagepath.substring(imagepath.lastIndexOf('|') + 1);
-                } else {
-                    ext = imagepath.substring(imagepath.lastIndexOf("*") + 1, imagepath.indexOf('|'));
-                }
-            }
-            File imagedir = new File(imagepath.substring(0, imagepath.lastIndexOf('/')));
-            if (imagedir.exists() && imagedir.isDirectory()) {
-                Array<File> l = new Array<File>();
-                for (File subfile : imagedir.listFiles()) {
-                    if (subfile.getPath().toLowerCase().endsWith(ext)) {
-                        l.add(subfile);
-                    }
-                }
-                if (l.size > 0) {
-                    imagefile = l.get((int) (Math.random() * l.size));
-                }
+            var choices = SkinCustomization.fileChoices(imagepath);
+            if (!choices.isEmpty()) {
+                String name = choices.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(choices.size()));
+                imagefile = new File(imagepath.substring(0, imagepath.lastIndexOf('/') + 1) + name);
             }
         }
+        if (previewSkinRoot.get() != null && !imagefile.getPath().contains("*")) requirePreviewPath(imagefile.toPath());
         return imagefile;
+    }
+
+    static Path previewSkinRoot() {
+        return previewSkinRoot.get();
+    }
+
+    protected static void requirePreviewPath(Path path) {
+        Path root = previewSkinRoot.get();
+        if (root == null) return;
+        try {
+            SkinPathPolicy.requireInside(root, path);
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("Skin preview resource outside the allowed root", e);
+        }
     }
 
     public static Texture getTexture(String path, boolean usecim) {
@@ -253,25 +278,38 @@ public abstract class SkinLoader {
     }
 
     // ワーカースレッドが ThreadLocal を読まずに済むよう、呼び出し元のプールとキャッシュ可否を保持する
+    // 制限付きプレビューのルートも保持し、ワーカースレッドでも同じ範囲検査を行う
+    // Also carries the restricted-preview root so worker threads apply the same path check.
     static final class PixmapLoadContext {
         final PixmapResourcePool resource;
         final boolean allowCim;
+        final Path previewRoot;
 
-        PixmapLoadContext(PixmapResourcePool resource, boolean allowCim) {
+        PixmapLoadContext(PixmapResourcePool resource, boolean allowCim, Path previewRoot) {
             this.resource = resource;
             this.allowCim = allowCim;
+            this.previewRoot = previewRoot;
         }
     }
 
     static PixmapLoadContext capturePixmapLoadContext(boolean usecim) {
         final PixmapResourcePool temporary = previewResources.get();
         final PixmapResourcePool resource = temporary == null ? SkinLoader.getResource() : temporary;
-        return new PixmapLoadContext(resource, temporary == null && usecim);
+        final Path previewRoot = previewSkinRoot.get();
+        return new PixmapLoadContext(resource, temporary == null && previewRoot == null && usecim, previewRoot);
     }
 
     // .cim 書き込みは非アトミックなので、並列利用時は呼び出し側で同一パスを重複排除すること
     static Pixmap loadPixmap(PixmapLoadContext context, String path) {
         final PixmapResourcePool resource = context.resource;
+        if (context.previewRoot != null) {
+            try {
+                SkinPathPolicy.requireInside(context.previewRoot, Path.of(path));
+            } catch (java.io.IOException | InvalidPathException e) {
+                java.util.logging.Logger.getGlobal().warning("Skin preview resource outside the allowed root: " + path);
+                return null;
+            }
+        }
         if (resource.exists(path)) {
             var hit = SkinLoadEvents.begin("pixmap-pool-hit");
             Pixmap pooled = resource.getPixmap(path);
@@ -279,7 +317,10 @@ public abstract class SkinLoader {
             return pooled;
         }
         try {
-            boolean usePixmapCache = context.allowCim && !path.toLowerCase(Locale.ROOT).endsWith(".webp");
+            int dot = path.lastIndexOf('.');
+            // 拡張子のないパスは .cim の名前を作れないのでキャッシュしない。 / Paths without an extension are not cached as .cim.
+            boolean usePixmapCache = context.allowCim && dot > Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+                    && !path.toLowerCase(Locale.ROOT).endsWith(".webp");
             if (!usePixmapCache) {
                 var decode = SkinLoadEvents.begin("image-decode");
                 Pixmap pixmap = resource.getPixmap(path);
@@ -287,8 +328,7 @@ public abstract class SkinLoader {
                 return pixmap;
             }
             long modifiedtime = Files.getLastModifiedTime(Paths.get(path)).toMillis() / 1000;
-            int dot = path.lastIndexOf('.');
-            String prefix = dot >= 0 ? path.substring(0, dot) : path;
+            String prefix = path.substring(0, dot);
             String cim = prefix + "__" + modifiedtime + ".cim";
             if (resource.exists(cim)) {
                 return resource.getPixmap(cim);

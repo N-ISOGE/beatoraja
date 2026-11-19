@@ -1,5 +1,6 @@
 package bms.player.beatoraja.skin.json;
 
+import bms.player.beatoraja.skin.SkinTextReader;
 import static bms.player.beatoraja.Resolution.*;
 
 import java.io.*;
@@ -104,7 +105,7 @@ public class JSONSkinLoader extends SkinLoader {
 			Json json = new Json();
 			json.setIgnoreUnknownFields(true);
 			serializer.setSerializers(json, null, p);
-			try (Reader reader = new FileReader(p.toFile())) {
+			try (Reader reader = SkinTextReader.open(p)) {
 				sk = json.fromJson(JsonSkin.Skin.class, reader);
 			}
 			if (sk == null) {
@@ -263,7 +264,9 @@ public class JSONSkinLoader extends SkinLoader {
 			});
 
 			var parse = SkinLoadEvents.begin("json-parse");
-			sk = json.fromJson(JsonSkin.Skin.class, new FileReader(p.toFile()));
+			try (Reader reader = SkinTextReader.open(p)) {
+				sk = json.fromJson(JsonSkin.Skin.class, reader);
+			}
 			SkinLoadEvents.end(parse, p.toString());
 			skin = loadJsonSkin(header, sk, type, property, p);
 		} catch (FileNotFoundException e) {
@@ -435,7 +438,14 @@ public class JSONSkinLoader extends SkinLoader {
 			if (data == null || data.path == null) {
 				continue;
 			}
-			final File file = resolveSourceFile(data, p);
+			final File file;
+			try {
+				file = resolveSourceFile(data, p);
+			} catch (IllegalArgumentException outsidePreviewRoot) {
+				// 制限付きプレビューで範囲外の画像は先読みしない(本読み込み側の扱いに任せる)。
+				// Skip prefetching images outside the restricted-preview root; the normal load path handles them.
+				continue;
+			}
 			if (!isMovie(file)) {
 				paths.add(file.getPath());
 			}
@@ -466,6 +476,12 @@ public class JSONSkinLoader extends SkinLoader {
 		if (prefetcher != null) {
 			prefetcher.await(path);
 		}
+	}
+
+	Path resolveFontPath(Path skinPath, String fontPath) {
+		Path path = skinPath.getParent().resolve(fontPath);
+		requirePreviewPath(path);
+		return path;
 	}
 
 	SkinFontSource getFontSource(String fontPath, String[] fallbackFontPaths) {
@@ -581,7 +597,7 @@ public class JSONSkinLoader extends SkinLoader {
 		if (imagefile.exists()) {
 			boolean isMovie = false;
 			 for (String mov : VideoFormat.getAllExtensions()) {
-				 if (imagefile.getName().toLowerCase().endsWith(mov)) {
+				 if (imagefile.getName().toLowerCase(java.util.Locale.ROOT).endsWith("." + mov)) {
 					 try {
 					 	SkinSourceMovie mm = new SkinSourceMovie(imagefile.getAbsolutePath());
 					 	data.data = mm;
