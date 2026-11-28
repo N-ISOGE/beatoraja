@@ -3,6 +3,7 @@ package bms.player.beatoraja.play.bga;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.logging.Logger;
 
 import bms.model.Layer.Sequence;
@@ -127,6 +128,8 @@ public final class BGAProcessor {
 			SongResource directory = chartResource.parent();
 
 			movies = new VideoProcessor[model.getBgaList().length];
+			// Listed at most once, and only when some BGA is missing under its exact name.
+			List<SongResource> listing = null;
 			for (String name : model.getBgaList()) {
 				if (progress == 1) {
 					break;
@@ -136,6 +139,13 @@ public final class BGAProcessor {
 					final String resolved = ResourceResolver.resolveBga(name, ResourceResolver.Lookup.of(directory));
 					if (resolved != null) {
 						f = directory.resolve(resolved);
+					} else if (name != null && !name.isEmpty()) {
+						// Archives and case-sensitive file systems keep the author's file name case.
+						if (listing == null) {
+							listing = directory.list();
+						}
+						final int index = name.lastIndexOf('.');
+						f = findIgnoringCase(listing, index != -1 ? name.substring(0, index) : name);
 					}
 				} catch (IOException | IllegalArgumentException e) {
 					Logger.getGlobal().warning(e.getMessage());
@@ -143,22 +153,20 @@ public final class BGAProcessor {
 
 				if (f != null) {
 					boolean isMovie = false;
-					for (String mov : VideoFormat.getAllExtensions()) {
-						if (f.name().toLowerCase().endsWith(mov)) {
-							try {
-								SongResource movieResource = f;
-								VideoProcessor mm = mpgresource.get(f.cacheKey(), () -> {
-									FFmpegProcessor processor = new FFmpegProcessor(config.getFrameskip());
-									processor.create(movieResource);
-									return processor;
-								});
-								movies[id] = mm;
-								isMovie = true;
-								break;
-							} catch (Throwable e) {
-								Logger.getGlobal().warning("BGAファイル読み込み失敗。" + e.getMessage());
-								e.printStackTrace();
-							}
+					// getAllExtensions() is dotless, so "kawaii" would match "avi"; match the dotted extension.
+					if (VideoFormat.getFormat(f.name()) != null) {
+						try {
+							SongResource movieResource = f;
+							VideoProcessor mm = mpgresource.get(f.cacheKey(), () -> {
+								FFmpegProcessor processor = new FFmpegProcessor(config.getFrameskip());
+								processor.create(movieResource);
+								return processor;
+							});
+							movies[id] = mm;
+							isMovie = true;
+						} catch (Throwable e) {
+							Logger.getGlobal().warning("BGAファイル読み込み失敗。" + e.getMessage());
+							e.printStackTrace();
 						}
 					}
 					if(isMovie) {
@@ -177,6 +185,21 @@ public final class BGAProcessor {
 
 		Logger.getGlobal().info("BGAファイル読み込み完了。BGA数:" + id);
 		progress = 1;
+	}
+
+	/** Movie, then image candidates for base, compared ignoring case; null when none exists. */
+	static SongResource findIgnoringCase(List<SongResource> listing, String base) {
+		for (String[] extensions : new String[][] { VideoFormat.getAllExtensions(), BGImageProcessor.pic_extension }) {
+			for (String extension : extensions) {
+				final String candidate = base + "." + extension;
+				for (SongResource child : listing) {
+					if (child.name().equalsIgnoreCase(candidate)) {
+						return child;
+					}
+				}
+			}
+		}
+		return null;
 	}
 
 	public void abort() {

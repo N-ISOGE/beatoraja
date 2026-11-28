@@ -19,7 +19,7 @@ public final class ResourceResolver {
 	public static final String[] SOUND_EXTENSIONS = { ".wav", ".flac", ".ogg", ".mp3" };
 
 	/** Picture extensions (without dot) tried for a #BMP definition. */
-	public static final String[] PICTURE_EXTENSIONS = { "jpg", "jpeg", "gif", "bmp", "png", "tga" };
+	public static final String[] PICTURE_EXTENSIONS = { "jpg", "jpeg", "gif", "bmp", "png", "tga", "webp" };
 
 	/** Existence test for a path relative to the chart directory ('/' or '\' separated). */
 	@FunctionalInterface
