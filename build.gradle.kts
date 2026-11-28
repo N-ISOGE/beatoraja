@@ -421,6 +421,7 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.select.BarSorterTest",
     "bms.player.beatoraja.select.BarSorterConfigurationTest",
     "bms.player.beatoraja.select.ModeFilterTest",
+    "bms.player.beatoraja.audio.PcmSliceBoundaryTest",
     "bms.player.beatoraja.audio.PortAudioStreamLifecycleTest",
     "bms.player.beatoraja.audio.AudioContainerBoundaryTest",
     "bms.player.beatoraja.video.FFmpegProcessorLifecycleTest",
