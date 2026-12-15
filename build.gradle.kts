@@ -277,6 +277,7 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.skin.property.PlayerNotReadyPropertyTest",
     "bms.player.beatoraja.skin.FallbackOrderTest",
     "bms.player.beatoraja.skin.BitmapTextRunsTest",
+    "bms.player.beatoraja.skin.FontReviewRegressionTest",
     "bms.player.beatoraja.skin.FontLifetimeTest",
     "bms.player.beatoraja.skin.BitmapFontLoaderTest",
     "bms.player.beatoraja.PictureDecoderSelectionTest",
