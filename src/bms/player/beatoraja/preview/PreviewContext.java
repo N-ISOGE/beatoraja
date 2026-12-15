@@ -74,7 +74,8 @@ public final class PreviewContext implements Disposable {
 	public Skin load(MainController main, SkinType type, SkinConfig config, boolean restrictEffects) {
 		return PreviewGuard.call(sandbox, () -> {
 			final MainState demo = PreviewStates.create(main, this, type);
-			final Skin skin = SkinLoader.loadConfigurationPreview(demo, type, config, restrictEffects);
+			final Skin skin = restrictEffects ? SkinLoader.loadConfigurationPreview(demo, type, config, true)
+					: SkinLoader.load(demo, type, config);
 			if (skin == null) {
 				demo.dispose();
 				return null;
