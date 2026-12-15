@@ -15,7 +15,9 @@ import bms.player.beatoraja.ir.RankingData;
 import bms.player.beatoraja.play.BMSPlayerRule;
 import bms.player.beatoraja.play.AbstractGrooveGauge;
 import bms.player.beatoraja.play.bga.BGAProcessor;
+import bms.player.beatoraja.song.ResourceCheckTask;
 import bms.player.beatoraja.song.SongData;
+import bms.player.beatoraja.song.SongDatabaseAccessor;
 import bms.player.beatoraja.song.SongResource;
 import bms.player.beatoraja.song.SongResources;
 
@@ -127,6 +129,14 @@ public final class PlayerResource {
 	 * ゲージの遷移ログ
 	 */
 	private FloatArray[] gauge;
+	/**
+	 * BATTLE の 2P のゲージ。BATTLE でなければ null
+	 */
+	private AbstractGrooveGauge battleGrooveGauge;
+	/**
+	 * BATTLE の 2P のゲージの遷移ログ。BATTLE でなければ null
+	 */
+	private FloatArray[] battleGauge;
 
 	private ReplayData replay;
 	
@@ -157,6 +167,7 @@ public final class PlayerResource {
 	 * コーススコア
 	 */
 	private ScoreData cscore;
+	private int[][] courseTimingDistributions;
 	/**
 	 * コンボ数。コースプレイ時の引継ぎに使用
 	 */
@@ -179,6 +190,13 @@ public final class PlayerResource {
 	private String tablelevel = "";
 	private String tablefull;
 
+	/** Receives play-time resource check corrections; may be null. */
+	private SongDatabaseAccessor songDatabase;
+
+	public void setSongDatabase(SongDatabaseAccessor songDatabase) {
+		this.songDatabase = songDatabase;
+	}
+
 	public PlayerResource(AudioDriver audio, Config config, PlayerConfig pconfig) {
 		this.config = config;
 		this.pconfig = pconfig;
@@ -195,11 +213,14 @@ public final class PlayerResource {
 		course = null;
 		courseindex = 0;
 		cscore = null;
+		courseTimingDistributions = null;
 		score = null;
 		alternateResultScores = List.of();
 //		rscore = null;
 		tscore = null;
 		gauge = null;
+		battleGauge = null;
+		battleGrooveGauge = null;
 		courseReplay.clear();
 		coursegauge.clear();
 		combo = 0;
@@ -228,11 +249,13 @@ public final class PlayerResource {
 
 		orgmode = model.getMode();
 		bmsresource.setBMSFile(model, chartResource, config, mode);
+		final boolean registered = songdata != null;
 		if(songdata != null) {
 			songdata.setBMSModel(model);
 		} else {
 			songdata = new SongData(model, false);			
 		}
+		ResourceCheckTask.start(songdata, model, chartResource, registered ? songDatabase : null);
 		// TODO 選曲の時点で表名、フォルダ名を補完しておきたい
 		if(tablename.length() == 0 || courseindex != 0){
 			setTableinfo();
@@ -318,6 +341,14 @@ public final class PlayerResource {
 				return resource.openStream();
 			}
 		};
+	}
+
+	/**
+	 * ファイルから読み込まずに譜面を設定する。スキンプレビューのデモ画面が、メモリ上で作った譜面を使うためのもの
+	 */
+	public void setBMSModel(BMSModel model) {
+		this.model = model;
+		this.orgmode = model != null ? model.getMode() : null;
 	}
 
 	public BMSModel getBMSModel() {
@@ -417,6 +448,15 @@ public final class PlayerResource {
 		return true;
 	}
 
+	/**
+	 * ファイルから読み込まずにコースの譜面を設定する(スキンプレビュー用)
+	 */
+	public void setCourseBMSModels(BMSModel[] models) {
+		course = models;
+		courseindex = 0;
+		courseTimingDistributions = null;
+	}
+
 	public BMSModel[] getCourseBMSModels() {
 		return course;
 	}
@@ -482,6 +522,28 @@ public final class PlayerResource {
 		this.gauge = gauge;
 	}
 
+	/**
+	 * BATTLE の 2P のゲージの遷移ログ。BATTLE でなければ null
+	 */
+	public FloatArray[] getBattleGauge() {
+		return battleGauge;
+	}
+
+	/**
+	 * BATTLE の 2P のゲージ。BATTLE でなければ null
+	 */
+	public AbstractGrooveGauge getBattleGrooveGauge() {
+		return battleGrooveGauge;
+	}
+
+	/**
+	 * BATTLE の 2P のゲージとその遷移ログを設定する。BATTLE でなければ両方 null
+	 */
+	public void setBattleGauge(AbstractGrooveGauge gauge, FloatArray[] log) {
+		this.battleGrooveGauge = gauge;
+		this.battleGauge = log;
+	}
+
 	public AbstractGrooveGauge getGrooveGauge() {
 		return grooveGauge;
 	}
@@ -504,6 +566,26 @@ public final class PlayerResource {
 
 	public void setCourseScoreData(ScoreData cscore) {
 		this.cscore = cscore;
+	}
+
+	public void setCourseTimingDistribution(int[] distribution) {
+		if (course == null || courseindex < 0 || courseindex >= course.length) return;
+		if (courseTimingDistributions == null || courseTimingDistributions.length != course.length) {
+			courseTimingDistributions = new int[course.length][];
+		}
+		courseTimingDistributions[courseindex] = distribution.clone();
+	}
+
+	public int[] getCourseTimingDistribution() {
+		int[] total = null;
+		if (courseTimingDistributions != null) {
+			for (int[] distribution : courseTimingDistributions) {
+				if (distribution == null) continue;
+				if (total == null) total = new int[distribution.length];
+				for (int i = 0; i < total.length; i++) total[i] += distribution[i];
+			}
+		}
+		return total;
 	}
 
 	public boolean isUpdateScore() {

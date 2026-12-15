@@ -225,6 +225,11 @@ public class StringPropertyFactory {
 		}
 	}
 	
+    private static String noteVisibilityLabel(MainState state, int side) {
+        var config = PlayConfigPropertyResolver.get(state, side);
+        return config != null ? bms.player.beatoraja.play.NoteVisibility.of(config.getNoteVisibility()).label() : "";
+    }
+
 	private static String scoringRuleName(MainState state, boolean configured) {
 		bms.player.beatoraja.play.SecondaryScoringRule rule;
 		if (state instanceof MusicSelector selector) {
@@ -242,6 +247,8 @@ public class StringPropertyFactory {
 	}
 
 	public enum StringType {
+        note_visibility1p(STRING_NOTE_VISIBILITY_1P, state -> noteVisibilityLabel(state, 0)),
+        note_visibility2p(STRING_NOTE_VISIBILITY_2P, state -> noteVisibilityLabel(state, 1)),
 		primary_scoring_rule(STRING_PRIMARY_SCORING_RULE, state -> scoringRuleName(state, false)),
 		display_scoring_rule(STRING_DISPLAY_SCORING_RULE, state -> state instanceof MusicResult result
 				? result.getDisplayScoringRuleName() : scoringRuleName(state, false)),
@@ -254,6 +261,9 @@ public class StringPropertyFactory {
 				if (!selector.canCompareRival()) return "";
 				final PlayerInformation rival = selector.getRival();
 				return rival != null ? rival.getName() : "";
+			} else if (state instanceof MusicDecide) {
+				final ScoreData rival = state.resource.getRivalScoreData();
+				return rival != null ? rival.getPlayer() : "";
 			} else {
 				if ((state instanceof BMSPlayer || state instanceof AbstractResult) && !TargetProperty.isTargetAvailable(state)) return "";
 				final ScoreData rival = state.resource.getTargetScoreData();
@@ -273,7 +283,8 @@ public class StringPropertyFactory {
 			}
 		}),
 		title(10, (state) -> {
-			if (state instanceof MusicSelector selector && selector.getSelectedBar() instanceof DirectoryBar) {
+			if (state instanceof MusicSelector selector && (selector.getSelectedBar() instanceof DirectoryBar
+					|| selector.getSelectedBar() instanceof GradeBar || selector.getSelectedBar() instanceof RandomCourseBar)) {
 				return selector.getSelectedBar().getTitle();
 			} else if ((state instanceof MusicDecide || state instanceof CourseResult) && state.resource.getCoursetitle() != null) {
 				return state.resource.getCoursetitle();						
@@ -286,7 +297,8 @@ public class StringPropertyFactory {
 			return song != null ? song.getSubtitle() : "";
 		}),
 		fulltitle(12, (state) -> {
-			if (state instanceof MusicSelector selector && selector.getSelectedBar() instanceof DirectoryBar) {
+			if (state instanceof MusicSelector selector && (selector.getSelectedBar() instanceof DirectoryBar
+					|| selector.getSelectedBar() instanceof GradeBar || selector.getSelectedBar() instanceof RandomCourseBar)) {
 				return selector.getSelectedBar().getTitle();
 			} else if ((state instanceof MusicDecide || state instanceof CourseResult) && state.resource.getCoursetitle() != null) {
 				return state.resource.getCoursetitle();

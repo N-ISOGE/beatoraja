@@ -26,12 +26,15 @@ public class SkinProperty {
 	public static final int TIMER_PANEL4_ON = 24;
 	public static final int TIMER_PANEL5_ON = 25;
 	public static final int TIMER_PANEL6_ON = 26;
+	/** LR2互換: パネル7(IR情報)。Seraphic / EndlessCirculation で使用 */
+	public static final int TIMER_PANEL7_ON = 27;
 	public static final int TIMER_PANEL1_OFF = 31;
 	public static final int TIMER_PANEL2_OFF = 32;
 	public static final int TIMER_PANEL3_OFF = 33;
 	public static final int TIMER_PANEL4_OFF = 34;
 	public static final int TIMER_PANEL5_OFF = 35;
 	public static final int TIMER_PANEL6_OFF = 36;
+	public static final int TIMER_PANEL7_OFF = 37;
 
 	public static final int TIMER_READY = 40;
 	public static final int TIMER_PLAY = 41;
@@ -188,10 +191,18 @@ public class SkinProperty {
 
 	public static final int SLIDER_SKINSELECT_POSITION = 7;
 
+	/** LR2互換: MASTERイコライザー EQ#0 - EQ#6 (10 - 16)。スライダー位置0.0-1.0 = -12dB - +12dB */
+	public static final int SLIDER_EQUALIZER0 = 10;
+	public static final int SLIDER_EQUALIZER6 = 16;
+
 	public static final int SLIDER_MASTER_VOLUME = 17;
 	public static final int SLIDER_KEY_VOLUME = 18;
 	public static final int SLIDER_BGM_VOLUME = 19;
-	public static final int SLIDER_PRACTICE_POSITION = 20;
+	/** Practice設定項目のスクロール位置。名前参照は practice_position。 */
+	public static final int SLIDER_PRACTICE_POSITION = 27;
+	/** LR2互換: FX#0 p0, FX#0 p1, FX#1 p0, ..., FX#2 p1 (20 - 25)。スライダー位置0.0-1.0 = 0 - 100 */
+	public static final int SLIDER_EFFECT0_PARAM0 = 20;
+	public static final int SLIDER_EFFECT2_PARAM1 = 25;
 
 	public static final int BARGRAPH_MUSIC_PROGRESS = 101;
 	public static final int BARGRAPH_LOAD_PROGRESS = 102;
@@ -218,6 +229,8 @@ public class SkinProperty {
 	public static final int BARGRAPH_RATE_EXSCORE = 147;
 
 	public static final int STRING_RIVAL = 1;
+    public static final int STRING_NOTE_VISIBILITY_1P = 84;
+    public static final int STRING_NOTE_VISIBILITY_2P = 85;
 	public static final int STRING_PLAYER = 2;
 	public static final int STRING_TITLE = 10;
 	public static final int STRING_SUBTITLE = 11;
@@ -268,6 +281,9 @@ public class SkinProperty {
 	public static final int STRING_PRACTICE_ITEM_VALUE16 = 1095;
 
 	public static final int NUMBER_HISPEED_LR2 = 10;
+    public static final int NUMBER_HISPEED_LR2_2P = 11;
+    public static final int NUMBER_LANECOVER_LR2_2P = 15;
+    public static final int NUMBER_DURATION_2P = 317;
 	public static final int NUMBER_HISPEED = 310;
 	public static final int NUMBER_HISPEED_AFTERDOT = 311;
 	public static final int NUMBER_DURATION = 312;
@@ -322,7 +338,13 @@ public class SkinProperty {
 	public static final int NUMBER_FOLDER_HYPER = 47;
 	public static final int NUMBER_FOLDER_ANOTHER = 48;
 	public static final int NUMBER_FOLDER_INSANE = 49;
+	/** LR2互換: MASTERイコライザー EQ#0 - EQ#6 のゲイン(dB, 50 - 56) */
+	public static final int NUMBER_EQUALIZER0 = 50;
+	public static final int NUMBER_EQUALIZER6 = 56;
 	public static final int NUMBER_MASTER_VOLUME = 57;
+	/** LR2互換: FX#0 p0, FX#0 p1, FX#1 p0, ..., FX#2 p1 の値(0 - 100, 60 - 65) */
+	public static final int NUMBER_EFFECT0_PARAM0 = 60;
+	public static final int NUMBER_EFFECT2_PARAM1 = 65;
 	public static final int NUMBER_KEY_VOLUME = 58;
 	public static final int NUMBER_BGM_VOLUME = 59;
 	public static final int NUMBER_CLEAR = 370;
@@ -390,10 +412,21 @@ public class SkinProperty {
 	public static final int NUMBER_BAD_PLUS_POOR_PLUS_MISS = 427;
 	public static final int NUMBER_TOTAL_RATE = 115;
 	public static final int NUMBER_TOTAL_RATE_AFTERDOT = 116;
+	/** BATTLE の 2P の値(LR2 の対戦相手の値)。BATTLE 以外は表示しない */
+	public static final int NUMBER_2P_POINT = 120;
 	public static final int NUMBER_TARGET_SCORE = 121;
 	public static final int NUMBER_TARGET_SCORE_RATE = 122;
 	public static final int NUMBER_TARGET_SCORE_RATE_AFTERDOT = 123;
+	public static final int NUMBER_2P_COMBO = 124;
+	public static final int NUMBER_2P_MAXCOMBO = 125;
+	public static final int NUMBER_2P_TOTALNOTES = 126;
+	public static final int NUMBER_2P_GROOVEGAUGE = 127;
 	public static final int NUMBER_DIFF_EXSCORE2 = 128;
+	public static final int NUMBER_2P_PERFECT = 130;
+	public static final int NUMBER_2P_GREAT = 131;
+	public static final int NUMBER_2P_GOOD = 132;
+	public static final int NUMBER_2P_BAD = 133;
+	public static final int NUMBER_2P_POOR = 134;
 	public static final int NUMBER_TARGET_TOTAL_RATE = 135;
 	public static final int NUMBER_TARGET_TOTAL_RATE_AFTERDOT = 136;
 
@@ -525,6 +558,15 @@ public class SkinProperty {
 	public static final int NUMBER_DENSITY_END_AFTERDOT = 363;
 	public static final int NUMBER_DENSITY_AVERAGE = 364;
 	public static final int NUMBER_DENSITY_AVERAGE_AFTERDOT = 365;
+
+	/** Sound availability of the chart in percent (sound events whose #WAV exists). */
+	public static final int NUMBER_RESOURCE_SOUND_RATE = 355;
+	public static final int NUMBER_RESOURCE_SOUND_RATE_AFTERDOT = 356;
+	/** BGA availability of the chart in percent (referenced #BMP definitions). */
+	public static final int NUMBER_RESOURCE_BGA_RATE = 357;
+	public static final int NUMBER_RESOURCE_BGA_RATE_AFTERDOT = 358;
+	/** Number of missing #WAV / #BMP files of the chart. */
+	public static final int NUMBER_RESOURCE_MISSING_FILES = 359;
 
 	public static final int NUMBER_SONGGAUGE_TOTAL = 368;
 
@@ -660,6 +702,15 @@ public class SkinProperty {
 
 	public static final int OPTION_PLAYABLEBAR = 5;
 
+	/** DP(ダブル)でプレイする(BATTLE を除く)。LR2 の「ダブル or ダブルバトル」 */
+	public static final int OPTION_PLAYSTYLE_DOUBLE = 10;
+	/** BATTLE でプレイする */
+	public static final int OPTION_PLAYSTYLE_BATTLE = 11;
+	/** DP または BATTLE でプレイする */
+	public static final int OPTION_PLAYSTYLE_DOUBLE_OR_BATTLE = 12;
+	/** BATTLE (LR2 の「ゴーストバトル or バトル」。ゴーストバトルは無いので BATTLE と同じ) */
+	public static final int OPTION_PLAYSTYLE_BATTLE_OR_GHOST_BATTLE = 13;
+
 	public static final int OPTION_TABLE_SONG = 1008;
 
 	public static final int OPTION_PANEL1 = 21;
@@ -773,6 +824,15 @@ public class SkinProperty {
 	public static final int OPTION_NO_BPMCHANGE = 176;
 	public static final int OPTION_BPMCHANGE = 177;
 	public static final int OPTION_BPMSTOP = 1177;
+
+	/** Resources checked and no #WAV / #BMP file is missing. */
+	public static final int OPTION_RESOURCE_COMPLETE = 1185;
+	/** A #WAV or #BMP file is missing. */
+	public static final int OPTION_RESOURCE_MISSING = 1186;
+	/** A #WAV file is missing. */
+	public static final int OPTION_RESOURCE_SOUND_MISSING = 1187;
+	/** A #BMP file is missing. */
+	public static final int OPTION_RESOURCE_BGA_MISSING = 1188;
 	public static final int OPTION_NO_RANDOMSEQUENCE = 178;
 	public static final int OPTION_RANDOMSEQUENCE = 179;
 
@@ -852,18 +912,32 @@ public class SkinProperty {
 	public static final int OPTION_1P_BAD = 244;
 	public static final int OPTION_1P_POOR = 245;
 	public static final int OPTION_1P_MISS = 246;
+	/** 1P の POOR BGA の表示時間外(プレイ中のみ) */
+	public static final int OPTION_1P_POORBGA_OFF = 247;
+	/** 1P の POOR BGA の表示時間中 */
+	public static final int OPTION_1P_POORBGA_ON = 248;
 
 	public static final int OPTION_2P_PERFECT = 261;
 	public static final int OPTION_2P_GREAT = 262;
 	public static final int OPTION_2P_EARLY = 1262;
 	public static final int OPTION_2P_GOOD = 263;
 	public static final int OPTION_2P_LATE = 1263;
+	public static final int OPTION_2P_BAD = 264;
+	public static final int OPTION_2P_POOR = 265;
+	public static final int OPTION_2P_MISS = 266;
+	/** 2P の POOR BGA の表示時間外(BATTLE のプレイ中のみ) */
+	public static final int OPTION_2P_POORBGA_OFF = 267;
+	/** 2P の POOR BGA の表示時間中(BATTLE のプレイ中のみ) */
+	public static final int OPTION_2P_POORBGA_ON = 268;
 
 	public static final int OPTION_3P_PERFECT = 361;
 	public static final int OPTION_3P_GREAT = 362;
 	public static final int OPTION_3P_EARLY = 1362;
 	public static final int OPTION_3P_GOOD = 363;
 	public static final int OPTION_3P_LATE = 1363;
+	public static final int OPTION_3P_BAD = 364;
+	public static final int OPTION_3P_POOR = 365;
+	public static final int OPTION_3P_MISS = 366;
 
 	public static final int OPTION_1P_KEYS_EARLY = 1244;
 	public static final int OPTION_1P_KEYS_LATE = 1245;
@@ -976,6 +1050,7 @@ public class SkinProperty {
 	public static final int OFFSET_SCRATCHANGLE_2P = 2;
 	public static final int OFFSET_LIFT = 3;
 	public static final int OFFSET_LANECOVER = 4;
+    public static final int OFFSET_LANECOVER_2P = 6;
 	public static final int OFFSET_HIDDEN_COVER = 5;
 
 	public static final int OFFSET_ALL = 10;
@@ -1004,6 +1079,8 @@ public class SkinProperty {
 	public static final int OFFSET_MAX = 199;
 
 	public static final int BUTTON_MODE = 11;
+    public static final int BUTTON_NOTE_VISIBILITY_1P = 50;
+    public static final int BUTTON_NOTE_VISIBILITY_2P = 51;
 	public static final int BUTTON_SORT = 12;
 	public static final int BUTTON_KEYCONFIG = 13;
 	public static final int BUTTON_SKINSELECT = 14;
@@ -1012,6 +1089,17 @@ public class SkinProperty {
 	public static final int BUTTON_PRACTICE = 315;
 	public static final int BUTTON_READTEXT = 17;
 	public static final int BUTTON_REPLAY = 19;
+	/** LR2互換: FX#0 - FX#2 の種類(20 - 22)。none/reverb/delay/lpf/hpf/flanger/chorus/dist */
+	public static final int BUTTON_EFFECT0_TYPE = 20;
+	public static final int BUTTON_EFFECT2_TYPE = 22;
+	/** LR2互換: FX#0 - FX#2 の OFF/ON(23 - 25) */
+	public static final int BUTTON_EFFECT0 = 23;
+	public static final int BUTTON_EFFECT2 = 25;
+	/** LR2互換: FX#0 - FX#2 の対象(26 - 28)。master/key/bgm */
+	public static final int BUTTON_EFFECT0_TARGET = 26;
+	public static final int BUTTON_EFFECT2_TARGET = 28;
+	/** LR2互換: MASTERイコライザー OFF/ON */
+	public static final int BUTTON_EQUALIZER = 29;
 	public static final int BUTTON_REPLAY2 = 316;
 	public static final int BUTTON_REPLAY3 = 317;
 	public static final int BUTTON_REPLAY4 = 318;
@@ -1028,6 +1116,8 @@ public class SkinProperty {
 	public static final int BUTTON_GAUGEAUTOSHIFT = 78;
 	public static final int BUTTON_BOTTOMSIFTABLEFGAUGE = 341;
 	public static final int BUTTON_RIVAL = 79;
+	public static final int BUTTON_SCREEN_MODE = 80;
+	public static final int BUTTON_VSYNC = 82;
 	public static final int BUTTON_FAVORITTE_SONG = 89;
 	public static final int BUTTON_FAVORITTE_CHART = 90;
 	public static final int BUTTON_SKINSELECT_7KEY = 170;
@@ -1047,6 +1137,14 @@ public class SkinProperty {
 	public static final int BUTTON_SKINSELECT_BATTLE9 = 184;
 	public static final int BUTTON_SKINSELECT_COURSE_RESULT = 185;
 	public static final int BUTTON_CHANGE_SKIN = 190;
+	/** スキン設定画面のプレビューを最初から再生する */
+	public static final int BUTTON_PREVIEW_RESTART = 191;
+	/** スキン設定画面のプレビューを一時停止する・再開する */
+	public static final int BUTTON_PREVIEW_PAUSE = 192;
+	/** スキン設定画面のプレビューを前後に移動する(arg1 &gt;= 0 で進める、&lt; 0 で戻す) */
+	public static final int BUTTON_PREVIEW_SEEK = 193;
+	/** スキン設定画面のプレビューのシナリオを切り替える(arg1 &gt;= 0 で次、&lt; 0 で前) */
+	public static final int BUTTON_PREVIEW_SCENARIO = 194;
 	public static final int BUTTON_OPEN_IR_WEBSITE = 210;
 	public static final int BUTTON_SKIN_CUSTOMIZE1 = 220;
 	public static final int BUTTON_SKIN_CUSTOMIZE10 = 229;
@@ -1066,10 +1164,13 @@ public class SkinProperty {
 	public static final int BUTTON_LIFT = 331;
 	public static final int BUTTON_HIDDEN = 332;
 	public static final int BUTTON_JUDGEALGORITHM = 340;
+	public static final int BUTTON_SCORING_RULE = 345;
 	public static final int BUTTON_EXTRANOTE = 350;
 	public static final int BUTTON_MINEMODE = 351;
 	public static final int BUTTON_SCROLLMODE = 352;
 	public static final int BUTTON_LONGNOTEMODE = 353;
+	public static final int BUTTON_KEYMODE_CONVERT = 355;
+	public static final int BUTTON_DOUBLE_MIRROR_SCRATCH = 356;
 	public static final int BUTTON_SEVENTONINE_PATTERN = 360;
 	public static final int BUTTON_SEVENTONINE_TYPE = 361;
 	public static final int BUTTON_PRACTICE_ITEM1 = 370;

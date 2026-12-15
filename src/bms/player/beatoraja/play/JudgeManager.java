@@ -167,7 +167,8 @@ public final class JudgeManager extends AbstractJudgeManager {
 			boolean next_inclease = false;
 			boolean pressed = false;
 			for (int key : state.laneassign) {
-				if (isHeadless() ? capturedHeld[key] : input.getJudgeKeyState(key)) {
+				// オートプレイでは入力を無効にしているので、キーは押されていない
+				if (isHeadless() ? capturedHeld[key] : !autoplay && input.getJudgeKeyState(key)) {
 					pressed = true;
 					break;
 				}
@@ -189,20 +190,21 @@ public final class JudgeManager extends AbstractJudgeManager {
 					}
 				} else if (note instanceof MineNote mnote && pressed) {
 					// 地雷ノート判定
-					gauge().addValue((float) -mnote.getDamage());
+					gauge(state).addValue((float) -mnote.getDamage());
 //					System.out.println("Mine Damage : " + (float) mnote.getDamage());
 					playNote(note, config);
 				}
 
 				if (autoplay) {
 					// ここにオートプレイ処理を入れる
-					if (note instanceof NormalNote && note.getState() == 0) {
+					if (note instanceof NormalNote && note.getState() == 0 && main.autoplayPresses(note)) {
 						setAutoPresstime(state.laneassign[0], now);
 						playNote(note, config);
 						this.updateMicro(state, note, mtime, 0, 0, true);
+						recordAutoPress(state, mtime, 0);
 					}
 					if (note instanceof LongNote ln) {
-						if (!ln.isEnd() && ln.getState() == 0 && state.processing == null) {
+						if (!ln.isEnd() && ln.getState() == 0 && state.processing == null && main.autoplayPresses(ln)) {
 							setAutoPresstime(state.laneassign[0], now);
 							playNote(note, config);
 							if ((lntype == BMSModel.LNTYPE_LONGNOTE && ln.getType() == LongNote.TYPE_UNDEFINED)
@@ -213,8 +215,10 @@ public final class JudgeManager extends AbstractJudgeManager {
 								}
 								//LN時のレーザー色変更処理
 								setLaneJudgement(state, 8);
+								recordAutoPress(state, mtime, KeyPressLog.JUDGE_NONE);
 							} else {
 								this.updateMicro(state, ln, mtime, 0, 0, true);
+								recordAutoPress(state, mtime, 0);
 							}
 							state.processing = ln.getPair();
 						}
@@ -262,7 +266,7 @@ public final class JudgeManager extends AbstractJudgeManager {
 			if (state.inclease) {
 				state.mpassingcount += (mtime - prevmtime);
 				if (state.mpassingcount > hcnmduration) {
-					gauge().update(1, 0.5f);
+					gauge(state).update(1, 0.5f);
 //					 System.out.println("HCN : Gauge increase");
 					state.mpassingcount -= hcnmduration;
 				}
@@ -274,7 +278,7 @@ public final class JudgeManager extends AbstractJudgeManager {
 			} else {
 				state.mpassingcount -= (mtime - prevmtime);
 				if (state.mpassingcount < -hcnmduration) {
-					gauge().update(3, 0.5f);
+					gauge(state).update(3, 0.5f);
 //					 System.out.println("HCN : Gauge decrease");
 					state.mpassingcount += hcnmduration;
 				}

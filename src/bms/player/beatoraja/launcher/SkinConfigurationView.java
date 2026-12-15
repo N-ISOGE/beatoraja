@@ -65,6 +65,7 @@ public class SkinConfigurationView implements Initializable {
 	private Map<CustomOption, ComboBox<String>> optionbox = new HashMap<CustomOption, ComboBox<String>>();
 	private Map<CustomFile, ComboBox<String>> filebox = new HashMap<CustomFile, ComboBox<String>>();
 	private Map<CustomOffset, Spinner<Integer>[]> offsetbox = new HashMap<CustomOffset, Spinner<Integer>[]>();
+	private Map<CustomNumber, Spinner<Integer>> numberbox = new HashMap<CustomNumber, Spinner<Integer>>();
 	private ComboBox<Integer> notesOffsetCenter;
 
 	@Override
@@ -133,6 +134,20 @@ public class SkinConfigurationView implements Initializable {
 			}
 		}
 		property.setOffset(offsets.toArray(new SkinConfig.Offset[offsets.size()]));
+
+		List<SkinConfig.NumberValue> numbers = new ArrayList<>();
+		for (CustomNumber number : selected.getCustomNumbers()) {
+			Spinner<Integer> spinner = numberbox.get(number);
+			if (spinner != null) {
+				spinner.getValueFactory()
+				.setValue(spinner.getValueFactory().getConverter().fromString(spinner.getEditor().getText()));
+				SkinConfig.NumberValue n = new SkinConfig.NumberValue();
+				n.name = number.name;
+				n.value = number.clamp(spinner.getValue());
+				numbers.add(n);
+			}
+		}
+		property.setNumber(numbers.toArray(new SkinConfig.NumberValue[numbers.size()]));
 		if (notesOffsetCenter != null && notesOffsetCenter.getValue() != null) {
 			property.setNotesOffsetCenter(notesOffsetCenter.getValue());
 		}
@@ -214,17 +229,24 @@ public class SkinConfigurationView implements Initializable {
 					// header.getName()
 					// + " - " + header.getMode());
 					skinheader.add(header);
-					// 7/14key skinは5/10keyにも加える
+					// 7/14key skinは5/10keyにも、7key battle skinは5key battleにも加える
 					if(header.getType() == SkinHeader.TYPE_LR2SKIN &&
-							(header.getSkinType() == SkinType.PLAY_7KEYS || header.getSkinType() == SkinType.PLAY_14KEYS)) {
+							(header.getSkinType() == SkinType.PLAY_7KEYS || header.getSkinType() == SkinType.PLAY_14KEYS
+							|| header.getSkinType() == SkinType.PLAY_7KEYS_BATTLE)) {
 						header = loader.loadSkin(path, null);
 
 						if(header.getSkinType() == SkinType.PLAY_7KEYS && !header.getName().toLowerCase().contains("7key")) {
 							header.setName(header.getName() + " (7KEYS) ");
 						} else if(header.getSkinType() == SkinType.PLAY_14KEYS && !header.getName().toLowerCase().contains("14key")) {
 							header.setName(header.getName() + " (14KEYS) ");
+						} else if(header.getSkinType() == SkinType.PLAY_7KEYS_BATTLE && !header.getName().toLowerCase().contains("7key")) {
+							header.setName(header.getName() + " (7KEYS BATTLE) ");
 						}
-						header.setSkinType(header.getSkinType() == SkinType.PLAY_7KEYS ? SkinType.PLAY_5KEYS : SkinType.PLAY_10KEYS);
+						header.setSkinType(switch (header.getSkinType()) {
+							case PLAY_7KEYS -> SkinType.PLAY_5KEYS;
+							case PLAY_7KEYS_BATTLE -> SkinType.PLAY_5KEYS_BATTLE;
+							default -> SkinType.PLAY_10KEYS;
+						});
 						skinheader.add(header);
 					}
 
@@ -334,7 +356,8 @@ public class SkinConfigurationView implements Initializable {
 		List<CustomItem> otheritems = new ArrayList<CustomItem>();
 		otheritems.addAll(Arrays.asList(header.getCustomOptions()));
 		otheritems.addAll(Arrays.asList(header.getCustomFiles()));
-		otheritems.addAll(Arrays.asList(header.getCustomOffsets()));		
+		otheritems.addAll(Arrays.asList(header.getCustomOffsets()));
+		otheritems.addAll(Arrays.asList(header.getCustomNumbers()));
 		
 		// カテゴリー処理
 		for(CustomCategory category : header.getCustomCategories()) {
@@ -354,6 +377,7 @@ public class SkinConfigurationView implements Initializable {
 		optionbox.clear();
 		filebox.clear();
 		offsetbox.clear();
+		numberbox.clear();
 		
 		for(Object item : items) {
 			if(item instanceof CustomOption) {
@@ -512,6 +536,24 @@ public class SkinConfigurationView implements Initializable {
 					centerLabel.setMinWidth(250);
 					main.getChildren().add(new HBox(centerLabel, notesOffsetCenter));
 				}
+			}
+			if(item instanceof CustomNumber number) {
+				// Number項目生成
+				int value = number.def;
+				for(SkinConfig.NumberValue n : property.getNumber()) {
+					if(n.name.equals(number.name)) {
+						value = number.clamp(n.value);
+						break;
+					}
+				}
+				Spinner<Integer> spinner = new NumericSpinner();
+				spinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(number.min, number.max, value, 1));
+				spinner.setPrefWidth(100);
+				spinner.setEditable(true);
+				Label label = new Label(number.name);
+				label.setMinWidth(250.0);
+				numberbox.put(number, spinner);
+				main.getChildren().add(new HBox(label, spinner));
 			}
 			if(item instanceof String) {
 				HBox hbox = new HBox();

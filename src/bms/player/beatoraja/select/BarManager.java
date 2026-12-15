@@ -375,6 +375,14 @@ public final class BarManager {
 			l.removeAll(remove, true);
 		}
 
+		// Visibility is unconditional; MODE/difficulty fallback must never restore hidden charts.
+		if (!showInvisibleCharts) {
+			for (int i = l.size - 1; i >= 0; i--) {
+				if (l.get(i) instanceof SongBar song && song.getSongData() != null && (song.getSongData().getSongReview().getFavorite()
+						& (SongData.INVISIBLE_SONG | SongData.INVISIBLE_CHART)) != 0) l.removeIndex(i);
+			}
+		}
+
 		if (l.size > 0) {
 			final PlayerConfig config = select.resource.getPlayerConfig();
 			int modeIndex = 0;
@@ -398,8 +406,7 @@ public final class BarManager {
 					for (Bar b : l) {
 						if(b instanceof SongBar sb && sb.getSongData() != null) {
 							final SongData song = sb.getSongData();
-							if((!showInvisibleCharts && (song.getSongReview().getFavorite() & (SongData.INVISIBLE_SONG | SongData.INVISIBLE_CHART)) != 0)
-									|| !mode.matches(song.getMode())
+							if(!mode.matches(song.getMode())
 									|| !difficulty.matches(song)) {
 								remove.add(b);
 							}
@@ -519,6 +526,31 @@ public final class BarManager {
 		return false;
 	}
 
+	/**
+	 * 表示するバーを直接設定する(スキンプレビューのデモ画面用)。楽曲 DB・スコアは読まない
+	 *
+	 * @param parent 開いているフォルダ(null ならルート)
+	 * @param bars 表示するバー
+	 * @param selected 選択中のバーのインデックス
+	 */
+	public void setBars(DirectoryBar parent, Bar[] bars, int selected) {
+		if (loader != null) {
+			loader.stopRunning();
+			loader = null;
+		}
+		dir.clear();
+		sourcebars.clear();
+		if (parent != null) {
+			dir.addLast(parent);
+		}
+		dirString = parent != null ? parent.getTitle() + " > " : "";
+		currentsongs = bars;
+		selectedindex = selected;
+		select.getBarRender().updateBarText();
+		select.getScoreDataProperty().update(currentsongs[selectedindex].getScore(),
+				currentsongs[selectedindex].getRivalScore());
+	}
+
 	private void loadSongInformation(Array<Bar> bars) {
 		SongInformationAccessor informationAccessor = select.main.getInfoDatabase();
 		if (informationAccessor == null) {
@@ -554,7 +586,8 @@ public final class BarManager {
 	}
 
 	public Bar getSelected() {
-		return currentsongs != null ? currentsongs[selectedindex] : null;
+		return currentsongs != null && selectedindex >= 0 && selectedindex < currentsongs.length
+				? currentsongs[selectedindex] : null;
 	}
 
 	public void setSelected(Bar bar) {
@@ -569,7 +602,7 @@ public final class BarManager {
 	}
 
 	public float getSelectedPosition() {
-		return ((float) selectedindex) / currentsongs.length;
+		return currentsongs != null && currentsongs.length > 0 ? ((float) selectedindex) / currentsongs.length : 0;
 	}
 
 	public void setSelectedPosition(float value) {

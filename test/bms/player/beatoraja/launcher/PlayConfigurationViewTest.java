@@ -44,6 +44,7 @@ public final class PlayConfigurationViewTest {
             if (!external.getTabs().stream().map(Tab::getText).toList().equals(List.of("OBS", "Discord", "Stream")))
                 throw new AssertionError("External tools must be grouped in their own tabs");
             verifyDiscordWebhookSettings(locale);
+            verifyDownloaderSelection(view, loader, locale);
             verifyReviewSyncSettings(locale);
             var player = new PlayerConfig();
             var field = PlayConfigurationView.class.getDeclaredField("player");
@@ -119,6 +120,24 @@ public final class PlayConfigurationViewTest {
         if (player.getSecondaryScoringRuleIds().length != 0) throw new AssertionError("Unchecking turns off secondary scoring");
         @SuppressWarnings("unchecked")
         var primary = (ComboBox<bms.player.beatoraja.play.SecondaryScoringRule>) loader.getNamespace().get("primaryScoringRule");
+        if (!primary.getItems().equals(List.of(
+                bms.player.beatoraja.play.SecondaryScoringRule.BEATORAJA,
+                bms.player.beatoraja.play.SecondaryScoringRule.LR2,
+                bms.player.beatoraja.play.SecondaryScoringRule.PULSUS,
+                bms.player.beatoraja.play.SecondaryScoringRule.ANGOLMOIS)))
+            throw new AssertionError("Primary choices must exclude timing-only comparisons: " + locale);
+        for (var comparison : List.of(bms.player.beatoraja.play.SecondaryScoringRule.RAINDROP,
+                bms.player.beatoraja.play.SecondaryScoringRule.BEMUSE)) {
+            var checkbox = (CheckBox) group.lookup("#secondaryScoring-" + comparison.id());
+            String description = locale.equals(Locale.JAPAN) ? "判定幅比較のみ" : "Timing window comparison only";
+            if (checkbox == null || !checkbox.getText().contains(description))
+                throw new AssertionError("Timing-only comparison must remain selectable and labeled: " + locale);
+            checkbox.setSelected(true);
+            view.commitSecondaryScoring(player);
+            view.updateSecondaryScoring(player);
+            if (!checkbox.isSelected() || !List.of(player.getSecondaryScoringRuleIds()).contains(comparison.id()))
+                throw new AssertionError("Timing-only comparison must persist and restore");
+        }
         if (primary.getValue() != bms.player.beatoraja.play.SecondaryScoringRule.BEATORAJA
                 || group.lookup("#secondaryScoring-beatoraja") != null)
             throw new AssertionError("beatoraja defaults to primary and has no secondary checkbox");
@@ -133,6 +152,15 @@ public final class PlayConfigurationViewTest {
         if (primary.getValue() != bms.player.beatoraja.play.SecondaryScoringRule.ANGOLMOIS)
             throw new AssertionError("Restore configured primary");
         primary.setValue(bms.player.beatoraja.play.SecondaryScoringRule.BEATORAJA);
+        for (var comparison : List.of(bms.player.beatoraja.play.SecondaryScoringRule.RAINDROP,
+                bms.player.beatoraja.play.SecondaryScoringRule.BEMUSE)) {
+            player.setPrimaryScoringRule(bms.model.Mode.BEAT_7K, comparison);
+            view.updateSecondaryScoring(player);
+            if (primary.getValue() != bms.player.beatoraja.play.SecondaryScoringRule.BEATORAJA
+                    || player.getPrimaryScoringRule(bms.model.Mode.BEAT_7K) != bms.player.beatoraja.play.SecondaryScoringRule.BEATORAJA
+                    || !((CheckBox) group.lookup("#secondaryScoring-" + comparison.id())).isSelected())
+                throw new AssertionError("Legacy timing-only primary must normalize without losing comparison choices");
+        }
     }
 
     private static void verifyControllerBackendSwitch(PlayConfigurationView view, FXMLLoader loader,
@@ -200,6 +228,24 @@ public final class PlayConfigurationViewTest {
         config.setIrname(name);
         config.setUserid("fixture");
         return config;
+    }
+
+    /** The downloader choice keeps a configured but missing downloader visible instead of silently dropping it. */
+    private static void verifyDownloaderSelection(PlayConfigurationView view, FXMLLoader loader, Locale locale) {
+        @SuppressWarnings("unchecked")
+        var downloader = (ComboBox<String>) loader.getNamespace().get("downloader");
+        if (downloader == null || ResourceBundle.getBundle("resources.UIResources", locale).getString("SONG_DOWNLOADER").isBlank())
+            throw new AssertionError("Downloader selection missing: " + locale);
+        var config = new Config();
+        config.setDownloader("missing-downloader");
+        view.updateDownloaders(config);
+        if (!downloader.getItems().get(0).isEmpty() || !"missing-downloader".equals(downloader.getValue())
+                || !downloader.getConverter().toString("missing-downloader").contains("not found")
+                || !downloader.getConverter().toString("").equals("-"))
+            throw new AssertionError("Downloader selection did not keep the configured id: " + locale);
+        config.setDownloader("");
+        view.updateDownloaders(config);
+        if (!"".equals(downloader.getValue())) throw new AssertionError("Empty downloader must select none: " + locale);
     }
 
     private static void verifyDiscordWebhookSettings(Locale locale) throws Exception {

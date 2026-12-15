@@ -55,6 +55,14 @@ public class ScoreDatabaseAccessor extends SQLiteDatabaseAccessor {
 						new Column("playtime", "INTEGER"),
 						new Column("maxcombo", "INTEGER")
 						),
+				// 日毎・レーン毎の打鍵数。side は 1P/2P 側、skin_offset は KEYON タイマーと同じ番号
+				// Presses per day and lane: side is the 1P/2P side, skin_offset numbers lanes as the KEYON timers do
+				new Table("keypress",
+						new Column("date", "INTEGER", 1, 1),
+						new Column("side", "INTEGER", 1, 1),
+						new Column("skin_offset", "INTEGER", 1, 1),
+						new Column("count", "INTEGER", 1, 0, "0")
+						),
 				new Table("score",
 						new Column("sha256", "TEXT", 1, 1),
 						new Column("mode", "INTEGER",0,1),
@@ -93,7 +101,7 @@ public class ScoreDatabaseAccessor extends SQLiteDatabaseAccessor {
 		// conf.setJournalMode(JournalMode.MEMORY);
 		SQLiteDataSource ds = new SQLiteDataSource(conf);
 		ds.setUrl("jdbc:sqlite:" + path);
-		qr = new QueryRunner(ds);
+		qr = new QueryRunner(new PooledSQLiteDataSource(ds));
 	}
 
 	public void createTable() {
@@ -132,7 +140,7 @@ public class ScoreDatabaseAccessor extends SQLiteDatabaseAccessor {
 	public ScoreData getScoreData(String hash, int mode) {
 		ScoreData result = null;
 		try {
-			List<ScoreData> score = Validatable.removeInvalidElements(qr.query("SELECT * FROM score WHERE sha256 = '" + hash + "' AND mode = " + mode, scoreHandler));
+			List<ScoreData> score = Validatable.removeInvalidElements(qr.query("SELECT * FROM score WHERE sha256 = ? AND mode = ?", scoreHandler, hash, mode));
 			if (score.size() > 0) {
 				ScoreData sc = null;
 				for (ScoreData s : score) {
@@ -176,6 +184,10 @@ public class ScoreDatabaseAccessor extends SQLiteDatabaseAccessor {
 		try {
 			for (SongData song : songs) {
 				if((hasln && song.hasUndefinedLongNote()) || (!hasln && !song.hasUndefinedLongNote())) {
+					if (!bms.player.beatoraja.song.SQLiteSongDatabaseAccessor.isHexHash(song.getSha256())) {
+						// 16 進以外は一致し得ない。SQL に入れずに「スコアなし」で返す。 / Cannot match; reported below as no score.
+						continue;
+					}
 					if (str.length() > 0) {
 						str.append(',');
 					}
@@ -185,19 +197,15 @@ public class ScoreDatabaseAccessor extends SQLiteDatabaseAccessor {
 
 			List<ScoreData> scores = Validatable.removeInvalidElements(qr
 					.query("SELECT * FROM score WHERE sha256 IN (" + str.toString() + ") AND mode = " + mode, scoreHandler));
+			// 以前は曲ごとにスコア一覧を先頭から探していた(曲数 × スコア数)。最初に見つかったものを使う規則は同じ。
+			// Each song used to scan the whole score list (songs x scores); the first match still wins.
+			final java.util.Map<String, ScoreData> bySha256 = new java.util.HashMap<>(scores.size() * 2);
+			for (ScoreData score : scores) {
+				bySha256.putIfAbsent(score.getSha256(), score);
+			}
 			for(SongData song : songs) {
 				if((hasln && song.hasUndefinedLongNote()) || (!hasln && !song.hasUndefinedLongNote())) {
-					boolean b = true;
-					for (ScoreData score : scores) {
-						if(song.getSha256().equals(score.getSha256())) {
-							collector.collect(song, score);
-							b = false;
-							break;
-						}
-					}
-					if(b) {
-						collector.collect(song, null);					
-					}					
+					collector.collect(song, bySha256.get(song.getSha256()));
 				}
 			}
 		} catch (Exception e) {
@@ -293,6 +301,69 @@ public class ScoreDatabaseAccessor extends SQLiteDatabaseAccessor {
 			Logger.getGlobal().severe("プレイヤーデータ取得時の例外:" + e.getMessage());
 		}
 		return result != null ? result : new PlayerData[0];
+	}
+
+	/** 打鍵数の1件。 One key press count: a lane (side, skin offset) and its presses. */
+	public record KeyPressCount(int side, int offset, long count) {}
+
+	/**
+	 * 今日の日付(ローカル時刻の0時、unix秒)。player テーブルと同じ区切り。
+	 * Today's date (local midnight in unix seconds), the same boundary the player table uses.
+	 */
+	public static long today() {
+		Calendar cal = Calendar.getInstance(TimeZone.getDefault());
+		cal.set(Calendar.HOUR_OF_DAY, 0);
+		cal.set(Calendar.MINUTE, 0);
+		cal.set(Calendar.SECOND, 0);
+		cal.set(Calendar.MILLISECOND, 0);
+		return cal.getTimeInMillis() / 1000L;
+	}
+
+	/**
+	 * レーン毎の打鍵数を返す。 Returns the presses per lane.
+	 *
+	 * @param date この日だけを数える日付(unix秒)。負なら全期間 / The only day to count (unix seconds), or negative for all time
+	 */
+	public List<KeyPressCount> getKeyPressCounts(long date) {
+		try {
+			final String where = date >= 0 ? " WHERE date = ?" : "";
+			final Object[] params = date >= 0 ? new Object[]{date} : new Object[0];
+			return qr.query("SELECT side, skin_offset, SUM([count]) FROM keypress" + where + " GROUP BY side, skin_offset",
+					rs -> {
+						List<KeyPressCount> result = new ArrayList<>();
+						while (rs.next()) {
+							result.add(new KeyPressCount(rs.getInt(1), rs.getInt(2), rs.getLong(3)));
+						}
+						return result;
+					}, params);
+		} catch (Exception e) {
+			Logger.getGlobal().severe("打鍵数取得時の例外:" + e.getMessage());
+			return List.of();
+		}
+	}
+
+	/**
+	 * 指定日の打鍵数に加算する。 Adds presses to the given day's counts.
+	 *
+	 * @param date 日付(unix秒) / date (unix seconds)
+	 */
+	public void addKeyPressCounts(long date, List<KeyPressCount> counts) {
+		if (counts.isEmpty()) {
+			return;
+		}
+		try (Connection con = qr.getDataSource().getConnection()) {
+			con.setAutoCommit(false);
+			final Object[][] params = new Object[counts.size()][];
+			for (int i = 0; i < params.length; i++) {
+				final KeyPressCount c = counts.get(i);
+				params[i] = new Object[]{date, c.side(), c.offset(), c.count()};
+			}
+			qr.batch(con, "INSERT INTO keypress (date, side, skin_offset, [count]) VALUES (?, ?, ?, ?)"
+					+ " ON CONFLICT(date, side, skin_offset) DO UPDATE SET [count] = [count] + excluded.[count]", params);
+			con.commit();
+		} catch (Exception e) {
+			Logger.getGlobal().severe("打鍵数更新時の例外:" + e.getMessage());
+		}
 	}
 
 	/**

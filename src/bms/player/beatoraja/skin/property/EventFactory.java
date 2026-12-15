@@ -1,10 +1,14 @@
 package bms.player.beatoraja.skin.property;
 
+import bms.player.beatoraja.audio.EffectControl;
+import bms.player.beatoraja.audio.EqualizerControl;
 import bms.player.beatoraja.*;
 import bms.player.beatoraja.config.KeyConfiguration;
+import bms.player.beatoraja.config.SkinConfiguration;
 import bms.player.beatoraja.external.DesktopActions;
 import bms.player.beatoraja.MainState.MainStateType;
 import bms.player.beatoraja.ir.*;
+import bms.player.beatoraja.pattern.KeyModeConvert;
 import bms.player.beatoraja.play.JudgeAlgorithm;
 import bms.player.beatoraja.play.TargetProperty;
 import bms.player.beatoraja.result.*;
@@ -34,13 +38,36 @@ import java.util.stream.Stream;
  * @author excln
  */
 public class EventFactory {
+
+	private static void syncSongReviewFlags(SongData selected, SongData[] songs) {
+		for (SongData song : songs) {
+			if (selected.getSha256().equals(song.getSha256())) {
+				selected.getSongReview().setFavorite(song.getSongReview().getFavorite());
+				return;
+			}
+		}
+	}
 	
+    private static BiConsumer<MainState, Integer> changeNoteVisibility(int side) {
+        return (state, direction) -> {
+            if (state instanceof MusicSelector selector) {
+                PlayConfig config = selector.getSelectedBarPlayConfig(side);
+                if (config != null) {
+                    config.setNoteVisibility(Math.floorMod(config.getNoteVisibility() + (direction >= 0 ? 1 : -1), 4));
+                    state.play(OPTION_CHANGE);
+                }
+            }
+        };
+    }
+
+
 	/**
 	 * ID指定によるイベント取得(組み込みまたはカスタムイベントとして登録したもの)
 	 * 
 	 * @param eventId イベントID
 	 * @return イベントオブジェクト
 	 */
+
 	public static Event getEvent(int eventId) {
 		Event patternEvent = EventPattern.get(eventId);
 		if (patternEvent != null) {
@@ -163,6 +190,16 @@ public class EventFactory {
 		Event create(int index, int eventId);
 	}
 
+	private static void togglePanel(MainState state, int panel) {
+		if (state instanceof MusicSelector selector) {
+			if (selector.getClickPanel() == panel) {
+				selector.closePanel();
+			} else {
+				selector.openPanel(panel);
+			}
+		}
+	}
+
 	public enum EventType {
 
 		/**
@@ -225,6 +262,43 @@ public class EventFactory {
 				state.main.changeState(MainStateType.SKINCONFIG);
 			}			
 		}),
+		change_skin(SkinProperty.BUTTON_CHANGE_SKIN, (state, arg1) -> {
+			if (state instanceof SkinConfiguration configuration) {
+				configuration.changeSkin(arg1);
+			}
+		}),
+		/**
+		 * スキン設定画面のプレビューを最初から再生する
+		 */
+		preview_restart(SkinProperty.BUTTON_PREVIEW_RESTART, (state) -> {
+			if (state instanceof SkinConfiguration configuration) {
+				configuration.restartPreview();
+			}
+		}),
+		/**
+		 * スキン設定画面のプレビューを一時停止する・再開する
+		 */
+		preview_pause(SkinProperty.BUTTON_PREVIEW_PAUSE, (state) -> {
+			if (state instanceof SkinConfiguration configuration) {
+				configuration.togglePreviewPause();
+			}
+		}),
+		/**
+		 * スキン設定画面のプレビューを前後に移動する。arg1 &gt;= 0 で進める、&lt; 0 で戻す
+		 */
+		preview_seek(SkinProperty.BUTTON_PREVIEW_SEEK, (state, arg1) -> {
+			if (state instanceof SkinConfiguration configuration) {
+				configuration.seekPreview(arg1 >= 0 ? SkinConfiguration.PREVIEW_SEEK_MILLIS : -SkinConfiguration.PREVIEW_SEEK_MILLIS);
+			}
+		}),
+		/**
+		 * スキン設定画面のプレビューのシナリオを切り替える。arg1 &gt;= 0 で次、&lt; 0 で前
+		 */
+		preview_scenario(SkinProperty.BUTTON_PREVIEW_SCENARIO, (state, arg1) -> {
+			if (state instanceof SkinConfiguration configuration) {
+				configuration.changePreviewScenario(arg1);
+			}
+		}),
 		play(15, (state) -> {
 			if(state instanceof MusicSelector) {
 				((MusicSelector) state).selectSong(BMSPlayerMode.PLAY);
@@ -239,6 +313,53 @@ public class EventFactory {
 			if(state instanceof MusicSelector) {
 				((MusicSelector) state).selectSong(BMSPlayerMode.PRACTICE);
 			}						
+		}),
+		/*
+		 * LR2互換: 選曲画面のパネル1 - 7を開く(開いていれば閉じる)。
+		 * 1:プレイオプション 2:システムオプション 3:スコア詳細 4:タグエディタ 5:FX 6:プレイヤー情報 7:IR情報
+		 */
+		panel1(1, (state) -> togglePanel(state, 1)),
+		panel2(2, (state) -> togglePanel(state, 2)),
+		panel3(3, (state) -> togglePanel(state, 3)),
+		panel4(4, (state) -> togglePanel(state, 4)),
+		panel5(5, (state) -> togglePanel(state, 5)),
+		panel6(6, (state) -> togglePanel(state, 6)),
+		panel7(7, (state) -> togglePanel(state, 7)),
+		/**
+		 * MASTERイコライザーのOFF/ON切り替え
+		 */
+		equalizer(29, (state) -> {
+			EqualizerControl.toggle(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor());
+		}),
+		/*
+		 * LR2互換 FX#0 - FX#2: 種類(20 - 22)・OFF/ON(23 - 25)・対象(26 - 28)の切り替え
+		 */
+		effect0_type(20, (state, arg1) -> {
+			EffectControl.cycleType(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 0, arg1);
+		}),
+		effect1_type(21, (state, arg1) -> {
+			EffectControl.cycleType(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 1, arg1);
+		}),
+		effect2_type(22, (state, arg1) -> {
+			EffectControl.cycleType(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 2, arg1);
+		}),
+		effect0(23, (state) -> {
+			EffectControl.toggle(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 0);
+		}),
+		effect1(24, (state) -> {
+			EffectControl.toggle(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 1);
+		}),
+		effect2(25, (state) -> {
+			EffectControl.toggle(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 2);
+		}),
+		effect0_target(26, (state, arg1) -> {
+			EffectControl.cycleTarget(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 0, arg1);
+		}),
+		effect1_target(27, (state, arg1) -> {
+			EffectControl.cycleTarget(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 1, arg1);
+		}),
+		effect2_target(28, (state, arg1) -> {
+			EffectControl.cycleTarget(state.resource.getConfig().getAudioConfig(), state.main.getAudioProcessor(), 2, arg1);
 		}),
 		/**
 		 * 楽曲ファイルのドキュメントをOS既定のドキュメントビューアーで開く
@@ -266,6 +387,16 @@ public class EventFactory {
 			}
 		}),
 	    /**
+	     * 2P側(BATTLE)ゲージの変更
+	     */
+		gauge2p(41, (state, arg1) -> {
+			if(state instanceof MusicSelector) {
+	            PlayerConfig config = state.resource.getPlayerConfig();
+	            config.setGauge2P((config.getGauge2P() + (arg1 >= 0 ? 1 : 5)) % 6);
+	            state.play(OPTION_CHANGE);
+			}
+		}),
+	    /**
 	     * 1P側譜面オプションの変更
 	     */
 		option1p(42, (state, arg1) -> {
@@ -290,8 +421,18 @@ public class EventFactory {
 	     */
 		optiondp(54, (state, arg1) -> {
 			if(state instanceof MusicSelector) {
+	            // 旧 DP オプション互換: 0:OFF 1:FLIP 2:DOUBLE MIRROR 3:DOUBLE MIRROR(皿AUTO) を循環
 	            PlayerConfig config = state.resource.getPlayerConfig();
-	            config.setDoubleoption((config.getDoubleoption() + (arg1 >= 0 ? 1 : 3)) % 4);
+	            final int current = KeyModeConvert.Setting.of(config).legacyDoubleOption(config.getDoubleoption());
+	            final int next = (current + (arg1 >= 0 ? 1 : 3)) % 4;
+	            if (next >= 2) {
+	                config.setDoubleoption(next);
+	            } else {
+	                if (config.getKeyModeConvert() == KeyModeConvert.DOUBLE_MIRROR.id()) {
+	                    config.setKeyModeConvert(KeyModeConvert.OFF.id());
+	                }
+	                config.setDoubleoption(next);
+	            }
 	            state.play(OPTION_CHANGE);
 			}
 		}),
@@ -307,9 +448,10 @@ public class EventFactory {
 	            }				
 			}
 		}),
-	    /**
-	     * hispeedの変更
-	     */
+        /** 左右別のHIDDEN/SUDDEN表示方式 */
+        note_visibility1p(SkinProperty.BUTTON_NOTE_VISIBILITY_1P, changeNoteVisibility(0)),
+        note_visibility2p(SkinProperty.BUTTON_NOTE_VISIBILITY_2P, changeNoteVisibility(1)),
+        /** hispeedの変更 */
 		hispeed1p(57, (state, arg1) -> {
 			if(state instanceof MusicSelector selector) {
 	            PlayConfig pc = selector.getSelectedBarPlayConfig();	            
@@ -321,9 +463,17 @@ public class EventFactory {
             	}
 			}
 		}),
-	    /**
-	     * durationの変更
-	     */
+	    /** 2P側のハイスピード変更(BATTLE) */
+        hispeed2p(58, (state, arg1) -> {
+            if (state instanceof MusicSelector selector) {
+                PlayConfig pc = selector.getSelectedBarPlayConfig(1);
+                if (pc != null) {
+                    pc.setHispeed(MathUtils.clamp(pc.getHispeed() + (arg1 >= 0 ? pc.getHispeedMargin() : -pc.getHispeedMargin()), PlayConfig.HISPEED_MIN, PlayConfig.HISPEED_MAX));
+                    state.play(OPTION_CHANGE);
+                }
+            }
+        }),
+	    /** durationの変更 */
 		duration1p(59, (state, arg1, arg2) -> {
 			if(state instanceof MusicSelector selector) {
 	            PlayConfig pc = selector.getSelectedBarPlayConfig();	            
@@ -446,6 +596,12 @@ public class EventFactory {
 								&& !song.getAppendurl().equals(song.getUrl())) {
 							DesktopActions.openUri(song.getAppendurl());
 						}
+						// 外部ダウンローダーが失敗時に示したURL
+						var download = selector.main.getSongDownloadService();
+						String fallback = download != null ? download.getFallbackUrl(song) : null;
+						if (fallback != null && !fallback.equals(song.getUrl()) && !fallback.equals(song.getAppendurl())) {
+							DesktopActions.openUri(fallback);
+						}
 					}
 				}				
 			}
@@ -528,109 +684,159 @@ public class EventFactory {
 	            selector.play(OPTION_CHANGE);
 			}
 		}),
+		screen_mode(SkinProperty.BUTTON_SCREEN_MODE, (state) -> state.main.toggleScreenMode()),
+		vsync(SkinProperty.BUTTON_VSYNC, (state) -> state.main.toggleVsync()),
+		review_reactions(88, (state) -> state.main.openFavoriteReview()),
 		favorite_chart(90, (state, arg1) -> {
-			final boolean next = arg1 >= 0;
 			final Consumer<SongData> changeFav = (sd) -> {
-				int type = 0;
-				if((sd.getSongReview().getFavorite() & SongData.INVISIBLE_CHART) != 0) {
-					type = 2;
-				} else if((sd.getSongReview().getFavorite() & SongData.FAVORITE_CHART) != 0) {
-					type = 1;
-				}				
-				type = (type + (next ? 1 : 2)) % 3;
+				if(sd == null) {
+					return;
+				}
+				int type = (sd.getSongReview().getFavorite() & SongData.FAVORITE_CHART) != 0 ? 1 : 0;
 				int favorite = sd.getSongReview().getFavorite();
+				String message = "";
 				switch (type) {
-				case 0:
-					favorite &= 0xffffffff ^ (SongData.FAVORITE_CHART | SongData.INVISIBLE_CHART);
-					break;
-				case 1:
-					favorite |= SongData.FAVORITE_CHART;
-					favorite &= 0xffffffff ^ SongData.INVISIBLE_CHART;
-					break;
-				case 2:
-					favorite |= SongData.INVISIBLE_CHART;
-					favorite &= 0xffffffff ^ SongData.FAVORITE_CHART;
-					break;
+					case 0 -> {
+						favorite |= SongData.FAVORITE_CHART;
+						favorite &= 0xffffffff ^ SongData.INVISIBLE_CHART;
+						message = "Added to Favorite Chart";
+					}
+					case 1 -> {
+						favorite &= 0xffffffff ^ (SongData.FAVORITE_CHART | SongData.INVISIBLE_CHART);
+						message = "Removed from Favorite Chart";
+					}
 				}
 				sd.getSongReview().setFavorite(favorite);
 				state.main.getSongDatabase().setSongReviews(new SongData[]{sd});
+				state.main.getMessageRenderer().addMessage(message, 1200, Color.GREEN, 1);
 			};
 			if(state instanceof MusicSelector selector && selector.getSelectedBar() instanceof SongBar songbar) {
 				final SongData sd = songbar.getSongData();
 
 				if (sd != null && sd.getPath() != null) {
-					String message = next ? "Added to Invisible Chart" : "Removed from Favorite Chart";
-					if ((sd.getSongReview().getFavorite() & (SongData.FAVORITE_CHART | SongData.INVISIBLE_CHART)) == 0) {
-						message = next ? "Added to Favorite Chart" : "Added to Invisible Chart";
-					} else if ((sd.getSongReview().getFavorite() & SongData.INVISIBLE_CHART) != 0) {
-						message = next ? "Removed from Invisible Chart" : "Added to Favorite Chart";
-					}
-					
 					changeFav.accept(sd);
-
-					selector.main.getMessageRenderer().addMessage(message, 1200, Color.GREEN, 1);
 					selector.getBarManager().updateBar();
 					selector.play(OPTION_CHANGE);
 				}
 			}
 			if(state instanceof MusicResult) {
-				final SongData sd = state.resource.getSongdata();
-				if(sd != null) {
-					changeFav.accept(sd);					
-				}
+				changeFav.accept(state.resource.getSongdata());					
 			}
 		}),
 		favorite_song(89, (state, arg1) -> {
-			final boolean next = arg1 >= 0;
 			final Consumer<SongData> changeFav = (sd) -> {
-				int type = 0;
-				if((sd.getSongReview().getFavorite() & SongData.INVISIBLE_SONG) != 0) {
-					type = 2;
-				} else if((sd.getSongReview().getFavorite() & SongData.FAVORITE_SONG) != 0) {
-					type = 1;
-				}				
-				type = (type + (next ? 1 : 2)) % 3;
+				if(sd == null) {
+					return;
+				}
+				int type = (sd.getSongReview().getFavorite() & SongData.FAVORITE_SONG) != 0 ? 1 : 0;
+				String message = "";
 				SongData[] songs = state.main.getSongDatabase().getSongDatas("folder", sd.getFolder());
 				for(SongData song : songs) {
 					int favorite = song.getSongReview().getFavorite();
 					switch (type) {
-						case 0:
-							favorite &= 0xffffffff ^ (SongData.FAVORITE_SONG | SongData.INVISIBLE_SONG);
-							break;
-						case 1:
+						case 0 -> {
 							favorite |= SongData.FAVORITE_SONG;
 							favorite &= 0xffffffff ^ SongData.INVISIBLE_SONG;
-							break;
-						case 2:
-							favorite |= SongData.INVISIBLE_SONG;
-							favorite &= 0xffffffff ^ SongData.FAVORITE_SONG;
-							break;
+							message = "Added to Favorite Song";
+						}
+						case 1 -> {
+							favorite &= 0xffffffff ^ (SongData.FAVORITE_SONG | SongData.INVISIBLE_SONG);
+							message = "Removed from Favorite Song";
+						}
 					}
 					song.getSongReview().setFavorite(favorite);
+					state.main.getMessageRenderer().addMessage(message, 1200, Color.GREEN, 1);
 				}
 				state.main.getSongDatabase().setSongReviews(songs);
+				syncSongReviewFlags(sd, songs);
 			};
 
 			if(state instanceof MusicSelector selector && selector.getSelectedBar() instanceof SongBar songbar) {
 				final SongData sd = songbar.getSongData();
 				if(sd != null && sd.getPath() != null) {
-					String message = next ? "Added to Invisible Song" : "Removed from Favorite Song";
-					if((sd.getSongReview().getFavorite() & (SongData.FAVORITE_SONG | SongData.INVISIBLE_SONG)) == 0) {
-						message = next ? "Added to Favorite Song" : "Added to Invisible Song";
-					} else if((sd.getSongReview().getFavorite() & SongData.INVISIBLE_SONG) != 0) {
-						message =next ?  "Removed from Invisible Song" : "Added to Favorite Song";
-					}
 					changeFav.accept(sd);					
-					selector.main.getMessageRenderer().addMessage(message, 1200, Color.GREEN, 1);
 					selector.getBarManager().updateBar();
 					selector.play(OPTION_CHANGE);
 				}
 			}
 			if(state instanceof MusicResult) {
-				final SongData sd = state.resource.getSongdata();
-				if(sd != null) {
-					changeFav.accept(sd);					
+				changeFav.accept(state.resource.getSongdata());					
+			}
+		}),
+		invisible_chart(290, (state, arg1) -> {
+			final Consumer<SongData> changeFav = (sd) -> {
+				if(sd == null) {
+					return;
 				}
+				int type = (sd.getSongReview().getFavorite() & SongData.INVISIBLE_CHART) != 0 ? 1 : 0;
+				int favorite = sd.getSongReview().getFavorite();
+				String message = "";
+				switch (type) {
+					case 0 -> {
+						favorite |= SongData.INVISIBLE_CHART;
+						favorite &= ~SongData.FAVORITE_CHART;
+						message = "Added to Invisible Chart";
+					}
+					case 1 -> {
+						favorite &= ~SongData.INVISIBLE_CHART;
+						message = "Removed from Invisible Chart";
+					}
+				}
+				sd.getSongReview().setFavorite(favorite);
+				state.main.getSongDatabase().setSongReviews(new SongData[]{sd});
+				state.main.getMessageRenderer().addMessage(message, 1200, Color.GREEN, 1);
+			};
+			if(state instanceof MusicSelector selector && selector.getSelectedBar() instanceof SongBar songbar) {
+				final SongData sd = songbar.getSongData();
+
+				if (sd != null && sd.getPath() != null) {
+					changeFav.accept(sd);
+					selector.getBarManager().updateBar();
+					selector.play(OPTION_CHANGE);
+				}
+			}
+			if(state instanceof MusicResult) {
+				changeFav.accept(state.resource.getSongdata());					
+			}
+		}),
+		invisible_song(289, (state, arg1) -> {
+			final Consumer<SongData> changeFav = (sd) -> {
+				if(sd == null) {
+					return;
+				}
+				int type = (sd.getSongReview().getFavorite() & SongData.INVISIBLE_SONG) != 0 ? 1 : 0;
+				String message = "";
+				SongData[] songs = state.main.getSongDatabase().getSongDatas("folder", sd.getFolder());
+				for(SongData song : songs) {
+					int favorite = song.getSongReview().getFavorite();
+					switch (type) {
+						case 0 -> {
+							favorite |= SongData.INVISIBLE_SONG;
+							favorite &= ~SongData.FAVORITE_SONG;
+							message = "Added to Invisible Song";
+						}
+						case 1 -> {
+							favorite &= ~SongData.INVISIBLE_SONG;
+							message = "Removed from Invisible Song";
+						}
+					}
+					song.getSongReview().setFavorite(favorite);
+					state.main.getMessageRenderer().addMessage(message, 1200, Color.GREEN, 1);
+				}
+				state.main.getSongDatabase().setSongReviews(songs);
+				syncSongReviewFlags(sd, songs);
+			};
+
+			if(state instanceof MusicSelector selector && selector.getSelectedBar() instanceof SongBar songbar) {
+				final SongData sd = songbar.getSongData();
+				if(sd != null && sd.getPath() != null) {
+					changeFav.accept(sd);					
+					selector.getBarManager().updateBar();
+					selector.play(OPTION_CHANGE);
+				}
+			}
+			if(state instanceof MusicResult) {
+				changeFav.accept(state.resource.getSongdata());					
 			}
 		}),
 	    /**
@@ -712,6 +918,11 @@ public class EventFactory {
 			}
 		}),
 
+		scoring_rule(345, (state, arg1) -> {
+			if (state instanceof MusicResult result) {
+				result.changeScoreDisplay(arg1);
+			}
+		}),
 		extranotedepth(350, (state, arg1) -> {
 			if(state instanceof MusicSelector) {
 				final int depthlength = 4;
@@ -744,11 +955,55 @@ public class EventFactory {
 				state.play(OPTION_CHANGE);
 			}
 		}),
+		/**
+		 * KEY MODE CONVERT の変換先 0:OFF 1:7to9 2:DOUBLE MIRROR 3:BATTLE を循環
+		 */
+		keymode_convert(355, (state, arg1) -> {
+			if(state instanceof MusicSelector) {
+				final int length = KeyModeConvert.values().length;
+				PlayerConfig config = state.resource.getPlayerConfig();
+				config.setKeyModeConvert((config.getKeyModeConvert() + (arg1 >= 0 ? 1 : length - 1)) % length);
+				state.play(OPTION_CHANGE);
+			}
+		}),
+		/**
+		 * DOUBLE MIRROR / BATTLE の皿 0:手動 1:AUTO を切り替え
+		 */
+		/**
+		 * LR2 の BATTLE ボタン: KEY MODE CONVERT の BATTLE を ON/OFF する(BATTLE 以外の変換中なら BATTLE にする)
+		 */
+		battle(56, (state, arg1) -> {
+			if(state instanceof MusicSelector) {
+				PlayerConfig config = state.resource.getPlayerConfig();
+				config.setKeyModeConvert(KeyModeConvert.get(config.getKeyModeConvert()) == KeyModeConvert.BATTLE
+						? KeyModeConvert.OFF.id() : KeyModeConvert.BATTLE.id());
+				state.play(OPTION_CHANGE);
+			}
+		}),
+		double_mirror_scratch(356, (state, arg1) -> {
+			if(state instanceof MusicSelector) {
+				PlayerConfig config = state.resource.getPlayerConfig();
+				config.setDoubleMirrorScratch(1 - config.getDoubleMirrorScratch());
+				state.play(OPTION_CHANGE);
+			}
+		}),
+		/**
+		 * 旧 7to9 皿位置互換: 0(OFF)〜6 を循環。0 で 7to9 を OFF、1〜6 で 7to9 を選ぶ
+		 */
 		seventonine_pattern(360, (state, arg1) -> {
 			if(state instanceof MusicSelector) {
 				final int patternlength = 7;
 				PlayerConfig config = state.resource.getPlayerConfig();
-				config.setSevenToNinePattern((config.getSevenToNinePattern() + (arg1 >= 0 ? 1 : patternlength - 1)) % patternlength);
+				final int current = KeyModeConvert.Setting.of(config).legacySevenToNinePattern();
+				final int next = (current + (arg1 >= 0 ? 1 : patternlength - 1)) % patternlength;
+				if (next == 0) {
+					if (config.getKeyModeConvert() == KeyModeConvert.SEVEN_TO_NINE.id()) {
+						config.setKeyModeConvert(KeyModeConvert.OFF.id());
+					}
+				} else {
+					config.setSevenToNinePattern(next);
+					config.setKeyModeConvert(KeyModeConvert.SEVEN_TO_NINE.id());
+				}
 				state.play(OPTION_CHANGE);
 			}
 		}),
@@ -829,6 +1084,7 @@ public class EventFactory {
 	    	return (state) -> {
 	    		if(state instanceof KeyConfiguration) {
 					final KeyConfiguration keyconfig = (KeyConfiguration) state;
+					keyconfig.setKeyAssignMode(index);
 	    		}
 	    	};
 	    }

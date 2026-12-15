@@ -13,7 +13,7 @@ plugins {
 }
 
 group = "bms.player"
-version = providers.gradleProperty("releaseVersion").getOrElse("0.9.0-SNAPSHOT")
+version = providers.gradleProperty("releaseVersion").getOrElse("0.9.0")
 
 // Ant owns build/ and release/. Neither build system cleans the other's output.
 layout.buildDirectory.set(layout.projectDirectory.dir("build-gradle"))
@@ -44,8 +44,7 @@ val bundledJars = listOf(
     "jbms-parser.jar", "jbmstable-parser.jar", "jflac-codec-1.5.3.jar", "jportaudio.jar",
     "tarsosdsp-latest.jar"
 )
-val luaJar = listOf("luaj-jse-3.0.2-custom.jar", "luaj-jse.jar")
-    .firstOrNull { file("lib/$it").isFile } ?: "luaj-jse-3.0.2-custom.jar"
+val luaJar = "luaj-jse.jar"
 // -PluajJar=<path> swaps the Lua VM jar for A/B measurement (see docs/lua-call-diagnostics.md).
 val luaJarOverride = providers.gradleProperty("luajJar").orNull?.let { file(it) }
 val localLibraries = bundledJars.map { file("lib/$it") } + (luaJarOverride ?: file("lib/$luaJar"))
@@ -180,14 +179,25 @@ tasks.named<JavaExec>("run") {
         systemProperty("beatoraja.inputDiagnostics.intervalMillis", it)
     }
     providers.gradleProperty("luaDiagnostics").orNull?.let { systemProperty("beatoraja.luaDiagnostics", it) }
+    providers.gradleProperty("drawDiagnostics").orNull?.let { systemProperty("beatoraja.drawDiagnostics", it) }
+    providers.gradleProperty("videoWarmup").orNull?.let { systemProperty("beatoraja.videoWarmup", it) }
     providers.gradleProperty("skinImageDecodeThreads").orNull?.let {
         systemProperty("beatoraja.skinImageDecodeThreads", it)
     }
+    providers.gradleProperty("skinLoadJfrSamplePeriod").orNull?.let { systemProperty("beatoraja.skinLoadJfr.samplePeriod", it) }
     providers.gradleProperty("skinLoadJfr").orNull?.let {
         systemProperty("beatoraja.skinLoadJfr", file(it).absolutePath)
     }
     providers.gradleProperty("skipDrawWhenTimerOff").orNull?.let {
         systemProperty("beatoraja.skin.skipDrawWhenTimerOff", it)
+    }
+    // -PgameJfr=delay=90s,duration=45s,filename=luadiag/play.jfr records the game process from launch.
+    providers.gradleProperty("gameJfr").orNull?.let {
+        val options = if ("settings=" in it) it else "$it,settings=${file("scripts/lua-profile.jfc").absolutePath}"
+        systemProperty("beatoraja.gameJfr", options)
+    }
+    providers.gradleProperty("shareObservedValues").orNull?.let {
+        systemProperty("beatoraja.skin.shareObservedValues", it)
     }
     providers.gradleProperty("luaDiagnosticsWarmupMillis").orNull?.let {
         systemProperty("beatoraja.luaDiagnostics.warmupMillis", it)
@@ -245,10 +255,20 @@ val fatJar by tasks.registering(Jar::class) {
 
 // The existing regression tests are standalone Java programs, not JUnit tests.
 val regressionClasses = listOf(
+    "bms.player.beatoraja.skin.lua.LuaRuntimeCompatibilityTest",
+    "bms.player.beatoraja.select.SongReviewSelectionTest",
+    "bms.player.beatoraja.skin.property.FavoriteEventTest",
+    "bms.player.beatoraja.ir.IRFavoriteTest",
     "bms.player.beatoraja.select.bar.RandomFolderFilterTest",
     "bms.player.beatoraja.RivalDataAccessorTest",
     "bms.player.beatoraja.skin.FontCoverageTest",
+    "bms.player.beatoraja.skin.FontSnapshotIdentityTest",
+    "bms.player.beatoraja.skin.FontSessionPageSizeTest",
+    "bms.player.beatoraja.video.VideoClassWarmupTest",
+    "bms.player.beatoraja.PooledSQLiteDataSourceTest",
+    "bms.player.beatoraja.song.HashLookupTest",
     "bms.player.beatoraja.skin.property.AssignedLanePropertyTest",
+    "bms.player.beatoraja.skin.property.PlayerNotReadyPropertyTest",
     "bms.player.beatoraja.skin.FallbackOrderTest",
     "bms.player.beatoraja.skin.BitmapTextRunsTest",
     "bms.player.beatoraja.skin.FontLifetimeTest",
@@ -263,6 +283,7 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.BmsRootConfigTest",
     "bms.player.beatoraja.LocalTableFileTest",
     "bms.player.beatoraja.play.ControlInputProcessorTest",
+    "bms.player.beatoraja.play.BattleDisplayControlsTest",
     "bms.player.beatoraja.skin.NotesOffsetCenterConfigTest",
     "bms.player.beatoraja.skin.json.NotesOffsetCenterLoaderTest",
     "bms.player.beatoraja.audio.Mp3CompatibilityTest",
@@ -296,6 +317,13 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.play.NotePositionSmootherTest",
     "bms.player.beatoraja.audio.AudioBackendLifecycleTest",
     "bms.player.beatoraja.audio.AudioDiagnosticsTest",
+    "bms.player.beatoraja.audio.AudioMixerTest",
+    "bms.player.beatoraja.audio.EqualizerTest",
+    "bms.player.beatoraja.audio.EqualizerControlTest",
+    "bms.player.beatoraja.audio.EffectTest",
+    "bms.player.beatoraja.skin.SelectPanelTest",
+    "bms.player.beatoraja.skin.lr2.LR2BattleImagesTest",
+    "bms.player.beatoraja.preview.SkinPreviewSandboxTest",
     "bms.player.beatoraja.audio.AudioBackendTestAssetsTest",
     "bms.player.beatoraja.build.AudioTestDistributionTest",
     "bms.player.beatoraja.build.FatJarContentTest",
@@ -305,14 +333,24 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.SkinProjectionTest",
     "bms.player.beatoraja.skin.SkinObjectOffsetCenterTest",
     "bms.player.beatoraja.skin.json.OffsetCenterLoaderTest",
+    "bms.player.beatoraja.skin.json.CustomNumberTest",
     "bms.player.beatoraja.play.NoteOffsetCenterTest",
     "bms.player.beatoraja.play.SkinAdjustmentOverlayTest",
     "bms.player.beatoraja.play.PracticeSkinPreviewTest",
     "bms.player.beatoraja.PlaySideConfigTest",
+    "bms.player.beatoraja.pattern.KeyModeConvertTest",
+    "bms.player.beatoraja.skin.SkinTypeBattleTest",
+    "bms.player.beatoraja.result.BattleResultTest",
+    "bms.player.beatoraja.result.LR2BattleSkinPropertyTest",
     "bms.player.beatoraja.skin.SkinCustomizationTest",
     "bms.player.beatoraja.input.WindowDiagnosticsTest",
     "bms.player.beatoraja.input.mouse.WaylandCompatibilityTest",
     "bms.player.beatoraja.play.KeyboardJudgeCompatibilityTest",
+    "bms.player.beatoraja.play.KeyPressLogTest",
+    "bms.player.beatoraja.play.KeyPressStatsTest",
+    "bms.player.beatoraja.play.KeyDensityRegistryTest",
+    "bms.player.beatoraja.skin.lua.KeyPressLogLuaApiTest",
+    "bms.player.beatoraja.skin.lua.KeyDensityLuaApiTest",
     "bms.player.beatoraja.play.LunaticRave2ComparisonTest",
     "bms.player.beatoraja.play.AngolmoisComparisonTest",
     "bms.player.beatoraja.play.PrimaryScoringTest",
@@ -372,6 +410,7 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.skin.BitmapFontCacheTest",
     "bms.player.beatoraja.skin.LibGdxCompatibilityTest",
     "bms.player.beatoraja.skin.lr2.LR2SkinResourceLifecycleTest",
+    "bms.player.beatoraja.skin.lr2.LR2SkinSelectNullClickEventTest",
     "bms.player.beatoraja.skin.json.JSONSkinResourceLifecycleTest",
     "bms.player.beatoraja.skin.json.JSONSkinLoaderTest",
     "bms.player.beatoraja.skin.json.SkinFontSourceCacheTest",
@@ -387,6 +426,11 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.input.controller.SdlGamepadCompatibilityTest",
     "bms.player.beatoraja.input.controller.SdlHotplugTest",
     "bms.player.beatoraja.skin.lua.MainStateInputLuaApiTest",
+    "bms.player.beatoraja.skin.lua.MainStatePropertyLuaApiTest",
+    "bms.player.beatoraja.skin.lua.SelectionPlayPropertyLuaApiTest",
+    "bms.player.beatoraja.skin.lua.DecideCoursePropertyLuaApiTest",
+    "bms.player.beatoraja.skin.lua.PropertyNullSafetyLuaApiTest",
+    "bms.player.beatoraja.config.ConfigurationSkinCompatibilityTest",
     "bms.player.beatoraja.skin.lua.SkinLuaIoSymlinkTest",
     "bms.player.beatoraja.skin.lua.SkinCompatibilityApiTest",
     "bms.player.beatoraja.skin.lua.SkinHttpLimitsTest",
@@ -394,14 +438,20 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.song.archive.ZipSongArchiveTest",
     "bms.player.beatoraja.song.archive.SongArchiveDepthTest",
     "bms.player.beatoraja.song.archive.RarSongArchiveTest",
+    "bms.player.beatoraja.song.ResourceCheckTest",
     "bms.player.beatoraja.skin.lua.LuaCallDiagnosticsTest",
     "bms.player.beatoraja.skin.lua.SkipDrawWhenTimerOffTest",
     "bms.player.beatoraja.skin.lua.PropertyNameCacheTest",
+    "bms.player.beatoraja.skin.lua.SingleTimerEvaluationTest",
+    "bms.player.beatoraja.skin.lua.ShareObservedValuesTest",
+    "bms.player.beatoraja.skin.lua.LuaEvaluationCompatibilityTest",
     "bms.player.beatoraja.skin.property.StringPropertyLookupTest",
     "bms.player.beatoraja.skin.property.PropertyIdCacheTest",
     "bms.player.beatoraja.skin.lua.LuaTimerValueTest",
     "bms.player.beatoraja.skin.lua.LuaTextCacheTest",
-    "bms.player.beatoraja.skin.lua.LuaStringResultCacheTest"
+    "bms.player.beatoraja.skin.lua.LuaNumberCacheTest",
+    "bms.player.beatoraja.skin.lua.LuaStringResultCacheTest",
+    "bms.player.beatoraja.download.SongDownloadServiceTest"
 )
 val regressionTasks = regressionClasses.map { className ->
     tasks.register<JavaExec>("regression${className.substringAfterLast('.')}") {
@@ -637,6 +687,14 @@ val packagedGameObserverJar = tasks.register<Jar>("packagedGameObserverJar") {
     include("bms/player/beatoraja/build/PackagedGameAgent*.class", "bms/player/beatoraja/build/PackagedGameSupport.class")
     manifest.attributes("Premain-Class" to "bms.player.beatoraja.build.PackagedGameAgent")
 }
+val luaFatJarSmokeTest by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Verify Lua execution and skin security boundaries using only the Fat JAR and test output."
+    dependsOn(fatJar, tasks.testClasses)
+    classpath = files(sourceSets.test.get().output, fatJar.flatMap { it.archiveFile })
+    mainClass.set("bms.player.beatoraja.skin.lua.LuaRuntimeCompatibilityTest")
+}
+
 val mp3FatJarSmokeTest by tasks.registering(JavaExec::class) {
     group = "verification"
     description = "Decode MP3 key sounds with only the Fat JAR and test output on the classpath."
@@ -648,7 +706,7 @@ val mp3FatJarSmokeTest by tasks.registering(JavaExec::class) {
 tasks.register<JavaExec>("fatJarSmokeTest") {
     group = "verification"
     description = "Verify merged dependency/native bytes, java -jar native startup and real IR worker isolation."
-    dependsOn(fatJar, tasks.distZip, tasks.testClasses, mp3FatJarSmokeTest)
+    dependsOn(fatJar, tasks.distZip, tasks.testClasses, mp3FatJarSmokeTest, luaFatJarSmokeTest)
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("bms.player.beatoraja.build.FatJarSmokeTest")
     args(fatJar.get().archiveFile.get().asFile.absolutePath,
@@ -1177,4 +1235,14 @@ tasks.register<JavaExec>("nativeWaylandWindowTest") {
     systemProperty("beatoraja.windowDiagnostics", "true")
     systemProperty("beatoraja.inputDiagnostics", "true")
     timeout.set(Duration.ofMinutes(3))
+}
+
+// Optional UI regression; never opens a desktop window during the ordinary regression suite.
+tasks.register<JavaExec>("favoriteReviewWindowTest") {
+    group = "verification"
+    description = "Verify the chart reaction panel with a fake IR (requires a desktop session)."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("bms.player.beatoraja.ir.Lwjgl3FavoriteReviewTest")
+    if (System.getProperty("os.name").startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 }

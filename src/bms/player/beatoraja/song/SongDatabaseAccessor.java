@@ -70,6 +70,10 @@ public interface SongDatabaseAccessor {
 		return false;
 	}
 
+	default bms.player.beatoraja.ir.IRReviewState getIRReview(String account, String sha256, int lnmode) { return null; }
+
+	default void setIRReview(String account, bms.player.beatoraja.ir.IRReviewState state) { }
+
 	default SongReview getSongReview(String sha256) {
 		return null;
 	}
@@ -97,4 +101,34 @@ public interface SongDatabaseAccessor {
 	 */
 	public void updateSongDatas(String updatepath, String[] bmsroot, boolean updateAll, SongInformationAccessor info);
 
+	/**
+	 * Missing-resource details of a chart, or null when nothing is missing,
+	 * the chart is unchecked, or this database does not record them.
+	 */
+	default ResourceCheck getResourceCheck(String path) {
+		return null;
+	}
+
+	/** Stores a check result and the matching song.content flags. */
+	default void setResourceCheck(String path, ResourceCheck check) {
+	}
+
+	/** Paths of charts whose resources have not been checked yet. */
+	default java.util.List<String> getResourceUncheckedPaths(int limit) {
+		return java.util.Collections.emptyList();
+	}
+
+	/**
+	 * Checks up to {@code limit} charts not yet checked (rows of databases
+	 * created before the check existed). Returns how many were processed; 0
+	 * when none are left.
+	 */
+	default int checkUncheckedResources(int limit) {
+		return 0;
+	}
+
+	/** Number of charts with a missing #WAV or #BMP file. */
+	default int countMissingResourceSongs() {
+		return 0;
+	}
 }

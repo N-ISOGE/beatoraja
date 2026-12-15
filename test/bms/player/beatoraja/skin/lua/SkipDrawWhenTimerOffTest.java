@@ -15,13 +15,13 @@ import bms.player.beatoraja.skin.property.BooleanProperty;
 import bms.player.beatoraja.skin.property.TimerProperty;
 
 /**
- * Default-on skipping of draw conditions while an object's timer is definitely off:
+ * Opt-in skipping of draw conditions while an object's timer is definitely off:
  * the visible result must equal evaluating them, and stateful or impure code must still run.
  */
 public final class SkipDrawWhenTimerOffTest {
     public static void main(String[] args) throws Exception {
-        // On by default; the test must run without an opt-out.
         check(System.getProperty("beatoraja.skin.skipDrawWhenTimerOff") == null, "test must run without the property");
+        System.setProperty("beatoraja.skin.skipDrawWhenTimerOff", "true");
         State state = KeyboardQueueTestSupport.allocate(State.class);
         KeyboardQueueTestSupport.set(state, MainState.class, "timer", new TimerManager());
 
@@ -53,7 +53,7 @@ public final class SkipDrawWhenTimerOffTest {
         }
     }
 
-    private static void observeTimerProbe(State state) {
+    private static void observeTimerProbe(State state) throws InterruptedException {
         SkinLuaAccessor lua = new SkinLuaAccessor(true);
         try {
             Globals g = JsePlatform.standardGlobals();
@@ -67,9 +67,11 @@ public final class SkipDrawWhenTimerOffTest {
             check(timer.isDefinitelyOff(state), "off and observed false");
             check(timer.getMicro(state) == Long.MIN_VALUE, "still off after evaluation");
             g.set("open", LuaValue.TRUE);
+            nextFrame(state);
             check(!timer.isDefinitelyOff(state), "observed true: not definitely off");
             check(timer.getMicro(state) != Long.MIN_VALUE, "turns on when evaluated");
             g.set("open", LuaValue.FALSE);
+            nextFrame(state);
             check(!timer.isDefinitelyOff(state), "on: evaluating would turn it off, so not skippable");
             check(timer.getMicro(state) == Long.MIN_VALUE, "turns off when evaluated");
             check(timer.isDefinitelyOff(state), "off again");
@@ -88,6 +90,15 @@ public final class SkipDrawWhenTimerOffTest {
         } finally {
             lua.dispose();
         }
+    }
+
+    /** Store-free observed values are shared within a frame (ShareObservedValuesTest). */
+    private static void nextFrame(State state) throws InterruptedException {
+        long before = state.timer.getNowMicroTime();
+        do {
+            Thread.sleep(1);
+            state.timer.update();
+        } while (state.timer.getNowMicroTime() == before);
     }
 
     private static void sideEffectCheck() {

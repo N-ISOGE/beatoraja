@@ -18,10 +18,13 @@ import org.luaj.vm2.lib.jse.*;
 import bms.player.beatoraja.MainState;
 import bms.player.beatoraja.skin.SkinHeader;
 import bms.player.beatoraja.skin.SkinProperty;
+import bms.player.beatoraja.skin.SkinHeader.CustomNumber;
 import bms.player.beatoraja.skin.SkinHeader.CustomOffset;
 import bms.player.beatoraja.skin.SkinHeader.CustomOption;
 import bms.player.beatoraja.skin.property.*;
 import bms.player.beatoraja.SkinConfig;
+import bms.player.beatoraja.preview.PreviewGuard;
+import bms.player.beatoraja.preview.PreviewSandbox;
 
 /**
  * Luaスキンからデータを参照するためのクラス
@@ -340,6 +343,10 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 		@Override
 		protected File openFile(String filename, boolean readMode, boolean appendMode, boolean updateMode, boolean binaryMode) throws IOException {
 			Path path = resolve(filename);
+			final PreviewSandbox preview = PreviewGuard.current();
+			if (preview != null) {
+				return openPreviewFile(preview, path, filename, readMode, appendMode, updateMode);
+			}
 			if (readMode && !Files.isRegularFile(path)) {
 				throw new IOException("Lua file not found: " + filename);
 			}
@@ -363,8 +370,32 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 			return new RestrictedFile(file);
 		}
 
+		/**
+		 * スキンプレビュー中のファイル。読み込みは仮想ファイル → 実ファイルの順に探し、書き込みは仮想ファイルにだけ行う。
+		 */
+		private File openPreviewFile(PreviewSandbox preview, Path path, String filename, boolean readMode, boolean appendMode,
+				boolean updateMode) throws IOException {
+			byte[] existing = preview.readFile(path);
+			if (existing == null && Files.isRegularFile(path) && (readMode || appendMode)) {
+				existing = Files.readAllBytes(path);
+			}
+			if (readMode && existing == null) {
+				throw new IOException("Lua file not found: " + filename);
+			}
+			if (readMode && !updateMode) {
+				return new OverlayFile(existing, null, false);
+			}
+			final byte[] initial = readMode || appendMode ? existing != null ? existing : new byte[0] : new byte[0];
+			final OverlayFile file = new OverlayFile(initial, path, appendMode);
+			file.commit(preview);
+			return file;
+		}
+
 		@Override
 		protected File tmpFile() throws IOException {
+			if (PreviewGuard.isActive()) {
+				return new OverlayFile(new byte[0], null, false);
+			}
 			Path root = requireRoot();
 			return new RestrictedFile(new RandomAccessFile(Files.createTempFile(root, "lua-", ".tmp").toFile(), "rw"));
 		}
@@ -408,6 +439,125 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 				throw new IOException("Lua skin symbolic link access denied: " + root);
 			}
 			return root;
+		}
+
+		/** スキンプレビュー用のメモリ上のファイル。path があれば書き込みのたびに仮想ファイルへ反映する */
+		private class OverlayFile extends File {
+			private byte[] data;
+			private int length;
+			private int pos;
+			private boolean closed;
+			private final Path path;
+			private final boolean append;
+			private PreviewSandbox preview;
+
+			private OverlayFile(byte[] initial, Path path, boolean append) {
+				this.data = initial.clone();
+				this.length = initial.length;
+				this.path = path;
+				this.append = append;
+				this.pos = append ? length : 0;
+			}
+
+			private void commit(PreviewSandbox preview) {
+				this.preview = preview;
+				store();
+			}
+
+			private void store() {
+				if (path != null && preview != null) {
+					preview.writeFile(path, java.util.Arrays.copyOf(data, length));
+				}
+			}
+
+			private void checkOpen() throws IOException {
+				if (closed) {
+					throw new IOException("file is already closed");
+				}
+			}
+
+			@Override
+			public void write(LuaString string) throws IOException {
+				checkOpen();
+				if (append) {
+					pos = length;
+				}
+				final int end = pos + string.m_length;
+				if (end > data.length) {
+					data = java.util.Arrays.copyOf(data, Math.max(end, data.length * 2 + 16));
+				}
+				System.arraycopy(string.m_bytes, string.m_offset, data, pos, string.m_length);
+				pos = end;
+				length = Math.max(length, end);
+				store();
+			}
+
+			@Override
+			public void flush() throws IOException {
+				checkOpen();
+			}
+
+			@Override
+			public boolean isstdfile() {
+				return false;
+			}
+
+			@Override
+			public void close() {
+				closed = true;
+			}
+
+			@Override
+			public boolean isclosed() {
+				return closed;
+			}
+
+			@Override
+			public int seek(String option, int bytecount) throws IOException {
+				checkOpen();
+				int base = switch (option) {
+					case "set" -> 0;
+					case "cur" -> pos;
+					case "end" -> length;
+					default -> throw new IOException("invalid seek option: " + option);
+				};
+				pos = Math.max(0, Math.min(length, base + bytecount));
+				return pos;
+			}
+
+			@Override
+			public void setvbuf(String mode, int size) {
+			}
+
+			@Override
+			public int remaining() throws IOException {
+				checkOpen();
+				return Math.max(0, length - pos);
+			}
+
+			@Override
+			public int peek() throws IOException {
+				checkOpen();
+				return pos < length ? data[pos] & 0xff : -1;
+			}
+
+			@Override
+			public int read() throws IOException {
+				checkOpen();
+				return pos < length ? data[pos++] & 0xff : -1;
+			}
+
+			@Override
+			public int read(byte[] bytes, int offset, int count) throws IOException {
+				checkOpen();
+				if (pos >= length) {
+					return -1;
+				}
+				final int n = Math.min(count, length - pos);
+				System.arraycopy(data, pos, bytes, offset, n);
+				pos += n;
+				return n;
+			}
 		}
 
 		private class RestrictedFile extends File {
@@ -725,13 +875,15 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 	}
 
 	private IntegerProperty loadIntegerProperty(LuaFunction function, LuaCallDiagnostics.Site site) {
+		final ProbeableInteger probe = function instanceof ProbeableInteger p ? p : null;
 		return new IntegerProperty() {
 			@Override
 			public int get(MainState state) {
 				try{
 					final long luaDiagnostics = LuaCallDiagnostics.begin(site);
 					try {
-						return function.call().toint();
+						// Java integers skip boxing the value into a Lua number.
+						return probe != null ? probe.value() : function.call().toint();
 					} finally {
 						LuaCallDiagnostics.end(site, luaDiagnostics);
 					}
@@ -758,13 +910,15 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 	}
 
 	private FloatProperty loadFloatProperty(LuaFunction function, LuaCallDiagnostics.Site site) {
+		final ProbeableFloat probe = function instanceof ProbeableFloat p ? p : null;
 		return new FloatProperty() {
 			@Override
 			public float get(MainState state) {
 				try{
 					final long luaDiagnostics = LuaCallDiagnostics.begin(site);
 					try {
-						return function.call().tofloat();
+						// Java floats skip boxing the value into a Lua number.
+						return probe != null ? probe.value() : function.call().tofloat();
 					} finally {
 						LuaCallDiagnostics.end(site, luaDiagnostics);
 					}
@@ -870,7 +1024,8 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 				try {
 					final long luaDiagnostics = LuaCallDiagnostics.begin(site);
 					try {
-						return timerFunction.call().tolong();
+						// Java timers skip boxing the value into a Lua number.
+						return probe != null ? probe.micro() : timerFunction.call().tolong();
 					} finally {
 						LuaCallDiagnostics.end(site, luaDiagnostics);
 					}
@@ -878,6 +1033,13 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 					Logger.getGlobal().warning("Lua実行時の例外：" + e.getMessage());
 					return Long.MIN_VALUE;
 				}
+			}
+
+			@Override
+			public long getOrOff(MainState state) {
+				if (probe == null || !probe.isRepeatable()) return TimerProperty.super.getOrOff(state);
+				final long micro = getMicro(state);
+				return micro == Long.MIN_VALUE ? Long.MIN_VALUE : micro / 1000;
 			}
 		};
 	}
@@ -1119,6 +1281,20 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 			offsets.set(ofs.name, offsetTable);			
 		}
 		table.set("offset", offsets);
+
+		// 宣言されたカスタム数値は、保存値(なければデフォルト値)をmin-maxに収めて渡す
+		LuaTable numbers = new LuaTable();
+		for (CustomNumber number : header.getCustomNumbers()) {
+			int value = number.def;
+			for (SkinConfig.NumberValue stored : property.getNumber()) {
+				if (number.name.equals(stored.name)) {
+					value = number.clamp(stored.value);
+					break;
+				}
+			}
+			numbers.set(number.name, value);
+		}
+		table.set("number", numbers);
 	}
 
 	private static Path normalizeSandboxRoot(Path path) {

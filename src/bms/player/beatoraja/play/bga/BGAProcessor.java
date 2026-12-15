@@ -16,6 +16,7 @@ import bms.player.beatoraja.skin.Skin.SkinObjectRenderer;
 import bms.player.beatoraja.video.FFmpegProcessor;
 import bms.player.beatoraja.video.VideoFormat;
 import bms.player.beatoraja.video.VideoProcessor;
+import bms.player.beatoraja.song.ResourceResolver;
 import bms.player.beatoraja.song.SongResource;
 import bms.player.beatoraja.song.SongResources;
 
@@ -83,12 +84,6 @@ public final class BGAProcessor {
 		this.player = player;
 		this.config = config;
 
-		Pixmap blank = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-		blank.setColor(Color.BLACK);
-		blank.fill();
-		blanktex = new Texture(blank);
-		blank.dispose();
-
 		mpgresource = new ResourcePool<String, VideoProcessor>(Math.max(config.getSongResourceGen(), 1)) {
 			@Override
 			protected VideoProcessor load(String key) {
@@ -138,57 +133,9 @@ public final class BGAProcessor {
 				}
 				SongResource f = null;
 				try {
-					if (directory.resolve(name).exists()) {
-						final int index = name.lastIndexOf('.');
-						String fex = null;
-						if (index != -1) {
-							fex = name.substring(index + 1).toLowerCase();
-						}
-						if (fex != null) {
-							if (Arrays.asList(VideoFormat.getAllExtensions()).contains(fex)){
-								name = name.substring(0, index);
-								for (String mov : VideoFormat.getAllExtensions()) {
-									final SongResource mpgfile = directory.resolve(name + "." + mov);
-									if (mpgfile.exists()) {
-										f = mpgfile;
-										break;
-									}
-								}
-							}else if (Arrays.asList(BGImageProcessor.pic_extension).contains(fex)){
-								name = name.substring(0, index);
-								for (String pic : BGImageProcessor.pic_extension) {
-									final SongResource picfile = directory.resolve(name + "." + pic);
-									if (picfile.exists()) {
-										f = picfile;
-										break;
-									}
-								}
-							}else{
-								f = directory.resolve(name);
-							}
-						}
-					}
-					if (f == null) {
-						final int index = name.lastIndexOf('.');
-						if (index != -1) {
-							name = name.substring(0, index);
-						}
-						for (String mov : VideoFormat.getAllExtensions()) {
-							final SongResource mpgfile = directory.resolve(name + "." + mov);
-							if (mpgfile.exists()) {
-								f = mpgfile;
-								break;
-							}
-						}
-						if (f == null) {
-							for (String mov : BGImageProcessor.pic_extension) {
-								final SongResource picfile = directory.resolve(name + "." + mov);
-								if (picfile.exists()) {
-									f = picfile;
-									break;
-								}
-							}
-						}
+					final String resolved = ResourceResolver.resolveBga(name, ResourceResolver.Lookup.of(directory));
+					if (resolved != null) {
+						f = directory.resolve(resolved);
 					}
 				} catch (IOException | IllegalArgumentException e) {
 					Logger.getGlobal().warning(e.getMessage());
@@ -331,11 +278,23 @@ public final class BGAProcessor {
 	}
 
 
+	/** BGA がないときに描く黒。最初に描くときに作る(GL のない環境でも PlayerResource を作れるように) */
+	private Texture blankTexture() {
+		if (blanktex == null) {
+			Pixmap blank = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+			blank.setColor(Color.BLACK);
+			blank.fill();
+			blanktex = new Texture(blank);
+			blank.dispose();
+		}
+		return blanktex;
+	}
+
 	public void drawBGA(SkinBGA dst, SkinObjectRenderer sprite, Rectangle r) {
 		sprite.setColor(dst.getColor());
 		sprite.setBlend(dst.getBlend());
 		if (time < 0 || timelines == null) {
-			sprite.draw(blanktex, r.x, r.y, r.width, r.height);
+			sprite.draw(blankTexture(), r.x, r.y, r.width, r.height);
 			return;
 		}
 
@@ -358,7 +317,7 @@ public final class BGAProcessor {
 				sprite.setType(movies[playingbgaid] != null ? SkinObjectRenderer.TYPE_FFMPEG : SkinObjectRenderer.TYPE_LINEAR);
 				drawBGAFixRatio(dst, sprite, r, playingbgatex);
 			} else {
-				sprite.draw(blanktex, r.x, r.y, r.width, r.height);
+				sprite.draw(blankTexture(), r.x, r.y, r.width, r.height);
 			}
 			// draw layer
 			final Texture playinglayertex = getBGAData(time, playinglayerid, rlayer);

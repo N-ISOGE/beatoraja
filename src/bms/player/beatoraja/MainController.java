@@ -47,7 +47,9 @@ import bms.player.beatoraja.skin.FontRenderRetirement;
 import bms.player.beatoraja.skin.property.StringPropertyFactory;
 import bms.player.beatoraja.song.*;
 import bms.player.beatoraja.stream.StreamController;
-import bms.tool.mdprocessor.MusicDownloadProcessor;
+import bms.player.beatoraja.download.DownloadRequest;
+import bms.player.beatoraja.download.DownloaderManifest;
+import bms.player.beatoraja.download.SongDownloadService;
 
 /**
  * アプリケーションのルートクラス
@@ -56,7 +58,7 @@ import bms.tool.mdprocessor.MusicDownloadProcessor;
  */
 public final class MainController {
 
-	private static final String VERSION = "beatoraja 0.8.9";
+	private static final String VERSION = "beatoraja 0.9.0";
 
 	public static final boolean debug = false;
 	public static final int debugTextXpos = 10;
@@ -99,6 +101,8 @@ public final class MainController {
 
 	private IRStatus[] ir;
 	private final IRReviewSync reviewSync;
+	private final IRFavoriteSync favoriteSync;
+	private FavoriteReviewOverlay favoriteOverlay;
 
 	private RivalDataAccessor rivals = new RivalDataAccessor();
 
@@ -125,7 +129,13 @@ public final class MainController {
 
 	private Thread screenshot;
 
-	private MusicDownloadProcessor download;
+	/** 外部楽曲ダウンローダー。設定で有効にしていなければ null */
+	private SongDownloadService download;
+	/** ダウンロード後に楽曲データベースへ登録するフォルダ（メインスレッドのみ） */
+	private final Deque<String> downloadedFolders = new ArrayDeque<>();
+	private MessageRenderer.Message downloadMessage;
+	private String downloadMessageText;
+	private long downloadMessageTime;
 	
 	private StreamController streamController;
 
@@ -194,9 +204,11 @@ public final class MainController {
 		}
 
 		IRReviewSync createdReviewSync = null;
+		IRFavoriteSync createdFavoriteSync = null;
 		boolean constructed = false;
 		try {
 			createdReviewSync = IRReviewSync.forPrimary(player.getIrconfig(), ir);
+			createdFavoriteSync = IRFavoriteSync.forPrimary(player.getIrconfig(), ir, songdb);
 
 			rivals.update(this);
 
@@ -231,11 +243,13 @@ public final class MainController {
 		} finally {
 			if (!constructed) {
 				if (createdReviewSync != null) createdReviewSync.close();
+				if (createdFavoriteSync != null) createdFavoriteSync.close();
 				rivals.close();
 				closeIRConnections();
 			}
 		}
 		reviewSync = createdReviewSync;
+		favoriteSync = createdFavoriteSync;
 	}
 
 	public SkinOffset getOffset(int index) {
@@ -274,11 +288,25 @@ public final class MainController {
 		return config;
 	}
 
+	public void toggleScreenMode() {
+		if (windowMode != null && windowMode.toggle()) {
+			config.setDisplaymode(Gdx.graphics.isFullscreen() ? Config.DisplayMode.FULLSCREEN : Config.DisplayMode.WINDOW);
+		}
+	}
+
+	public void toggleVsync() {
+		if (Gdx.graphics == null) return;
+		boolean enabled = !config.isVsync();
+		Gdx.graphics.setVSync(enabled);
+		config.setVsync(enabled);
+	}
+
 	public PlayerConfig getPlayerConfig() {
 		return player;
 	}
 
 	public void changeState(MainStateType state) {
+		if (bms.player.beatoraja.preview.PreviewGuard.blocks("state change")) return;
 		final long transitionStart = config.isMemoryDiagnostics() ? System.nanoTime() : 0;
 		final MainState newState = switch (state) {
 			case MUSICSELECT -> {
@@ -330,7 +358,9 @@ public final class MainController {
 	}
 
 	private void updateInputProcessor() {
-		if (skinAdjustment != null) {
+		if (favoriteOverlay != null) {
+			Gdx.input.setInputProcessor(favoriteOverlay.stage());
+		} else if (skinAdjustment != null) {
 			Gdx.input.setInputProcessor(skinAdjustment.stage());
 		} else if (current.getStage() != null) {
 			Gdx.input.setInputProcessor(new InputMultiplexer(input.getSkinMouseInput(), current.getStage(), input.getKeyBoardInputProcesseor()));
@@ -385,12 +415,17 @@ public final class MainController {
 
 	public void create() {
 		final long t = System.currentTimeMillis();
-		sprite = new SpriteBatch();
+		sprite = DrawDiagnostics.createBatch();
 		windowMode = WindowModeController.create((Lwjgl3Graphics) Gdx.graphics, config.getResolution(), config.getStartupMonitor());
 		sprite.setProjectionMatrix(skinProjection(config.getResolution().width, config.getResolution().height));
 		bms.player.beatoraja.input.WindowDiagnostics.describeSkinProjection(sprite,
 				config.getResolution().width, config.getResolution().height);
 		SkinLoader.initPixmapResourcePool(config.getSkinPixmapGen());
+		// ビットマップフォントも画像と同じ世代数だけ残す(既定の 0 はテスト等で従来どおりすぐ解放)。 / Bitmap fonts are kept for the same generations as images (the default 0 frees at once, e.g. in tests).
+		bms.player.beatoraja.skin.BitmapFontCache.setMaxIdleGenerations(config.getSkinPixmapGen());
+		// 初めて動画付きのスキンを読み込むときに描画スレッドで行っていた FFmpeg のクラス読み込みを、先に別スレッドで済ませる。
+		// Load the FFmpeg classes in the background instead of on the render thread during the first skin with a movie.
+		bms.player.beatoraja.video.VideoClassWarmup.startInBackground();
 
 		try (var timing = StartupDiagnostics.measure(StartupDiagnostics.Step.SYSTEM_FONT)) {
 			FreeTypeFontParameter parameter = new FreeTypeFontParameter();
@@ -420,7 +455,9 @@ public final class MainController {
 		}
 
 		resource = new PlayerResource(audio, config, player);
+		resource.setSongDatabase(getSongDatabase());
 		selector = new MusicSelector(this, songUpdated);
+		startResourceBackfill();
 		if(player.getRequestEnable()) {
 		    streamController = new StreamController(selector, (player.getRequestNotify() ? messageRenderer : null));
 	        streamController.run();
@@ -454,16 +491,14 @@ public final class MainController {
 
 		Gdx.gl.glClearColor(0, 0, 0, 1);
 
-		if (config.isEnableIpfs()) {
-			download = new MusicDownloadProcessor(config.getIpfsUrl(), (md5) -> {
-				SongData[] s = getSongDatabase().getSongDatas(md5);
-				String[] result = new String[s.length];
-				for(int i = 0;i < result.length;i++) {
-					result[i] = s[i].getPath();
-				}
-				return result;
-			});
-			download.start(null);
+		if (!config.getDownloader().isEmpty()) {
+			Optional<DownloaderManifest> manifest = DownloaderManifest.find(DownloaderManifest.DEFAULT_ROOT, config.getDownloader());
+			if (manifest.isPresent()) {
+				download = new SongDownloadService(manifest.get(), config::getBmsroot, VERSION.replaceFirst("^beatoraja ", ""));
+				download.start();
+			} else {
+				Logger.getGlobal().warning("ダウンローダーが見つかりません: " + config.getDownloader());
+			}
 		}
 
 		if(ir.length > 0) {
@@ -481,6 +516,7 @@ public final class MainController {
 	}
 
 	public void render() {
+		if (favoriteOverlay != null && favoriteOverlay.owner() != current) closeFavoriteReview();
 		if (windowMode != null && windowMode.isSwitching()) return;
 		final boolean toggleAdjustment = current instanceof BMSPlayer
 				&& input.getKeyBoardInputProcesseor().isOverlayTogglePressed();
@@ -595,16 +631,27 @@ public final class MainController {
 			}
 		}
 		sprite.end();
+		if (current == drawnState) DrawDiagnostics.frameRendered(current.type.name());
 
 		if (current == drawnState && current instanceof MusicSelector && current.getSkin() != null && StartupDiagnostics.enabled()) {
 			StartupDiagnostics.selectionFrame(timer.isTimerOn(bms.player.beatoraja.skin.SkinProperty.TIMER_STARTINPUT));
 		}
 
-		// TODO renderループに入れるのではなく、MusicDownloadProcessorのListenerとして実装したほうがいいのでは
-		if(download != null && download.isDownload()){
-			downloadIpfsMessageRenderer(download.getMessage());
+		if (download != null) {
+			processDownloadEvents();
 		}
 
+		if (favoriteOverlay != null) {
+			if (favoriteOverlay.owner() != current || favoriteOverlay.closeRequested() || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))
+				closeFavoriteReview();
+			else favoriteOverlay.draw();
+			return;
+		}
+		if (input.isActivated(KeyboardShortcut.OPEN_REVIEW_REACTIONS)
+				&& (current.getStage() == null || current.getStage().getKeyboardFocus() == null)) {
+			openFavoriteReview();
+			if (favoriteOverlay != null) return;
+		}
 		if (skinAdjustment != null) {
 			Boolean save = skinAdjustment.saveRequested();
 			if (save != null || (adjustmentWasOpen && toggleAdjustment) || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))
@@ -650,7 +697,7 @@ public final class MainController {
             }
             // fullscrees - windowed
             if (input.isActivated(KeyboardShortcut.SWITCH_SCREEN_MODE)) {
-                if (windowMode.toggle()) config.setDisplaymode(Gdx.graphics.isFullscreen() ? Config.DisplayMode.FULLSCREEN : Config.DisplayMode.WINDOW);
+                toggleScreenMode();
             }
 
             // if (input.getFunctionstate()[4] && input.getFunctiontime()[4] != 0) {
@@ -688,19 +735,25 @@ public final class MainController {
                 }
             }
 
-			if (download != null && download.getDownloadpath() != null) {
-            	this.updateSong(download.getDownloadpath());
-            	download.setDownloadpath(null);
-            }
 			if (updateSong != null && !updateSong.isAlive()) {
 				selector.getBarManager().updateBar();
 				updateSong = null;
+			}
+			// ダウンロードしたフォルダは、他の更新と重ならないよう1件ずつ登録する
+			if (!downloadedFolders.isEmpty() && updateSong == null) {
+				this.updateSong(downloadedFolders.poll());
 			}
         }
 	}
 
 	public void dispose() {
+		if (resourceBackfill != null) {
+			resourceBackfill.shutdown();
+		}
 		bms.player.beatoraja.skin.lua.LuaCallDiagnostics.shutdown();
+		DrawDiagnostics.shutdown();
+		closeFavoriteReview();
+		if (favoriteSync != null) favoriteSync.close();
 		finishSkinAdjustment(false);
 		disposeInput();
 		if (obs != null) obs.close();
@@ -720,7 +773,7 @@ public final class MainController {
 		resource.dispose();
 		SkinLoader.getResource().dispose();
 		ShaderManager.dispose();
-		Optional.ofNullable(download).ifPresent(MusicDownloadProcessor::dispose);
+		Optional.ofNullable(download).ifPresent(SongDownloadService::close);
 		Optional.ofNullable(systemfont).ifPresent(BitmapFont::dispose);
 		systemfont = null;
 		Optional.ofNullable(messageRenderer).ifPresent(MessageRenderer::dispose);
@@ -785,12 +838,34 @@ public final class MainController {
 		return ir;
 	}
 
+	public void openFavoriteReview() {
+		if (favoriteOverlay != null || skinAdjustment != null) return;
+		SongData song = null; int lnmode = 0;
+		if (current instanceof MusicSelector select && select.getSelectedBar() instanceof bms.player.beatoraja.select.bar.SongBar bar
+				&& bar.existsSong()) {
+			song = bar.getSongData(); lnmode = getReviewLnMode(song);
+		} else if (current instanceof MusicResult result) {
+			var target = result.getEditableLevelReview();
+			if (target != null) { song = target.song(); lnmode = target.lnmode(); }
+		}
+		if (song == null || song.getSha256() == null || song.getSha256().isEmpty()) return;
+		favoriteOverlay = new FavoriteReviewOverlay(current, song, lnmode, favoriteSync, config.getSystemfontpath());
+		input.setOverlayInput(true); updateInputProcessor();
+		if (Gdx.input.isCursorCatched()) Gdx.input.setCursorCatched(false);
+	}
+
+	private void closeFavoriteReview() {
+		if (favoriteOverlay == null) return;
+		favoriteOverlay.close(); favoriteOverlay = null;
+		input.setOverlayInput(false); updateInputProcessor();
+	}
+
 	public void syncReviewLevel(String sha256, double level, int lnmode) {
 		if (reviewSync != null) reviewSync.offerLevel(sha256, level, lnmode);
 	}
 
 	public int getReviewLnMode(SongData song) {
-		if (!song.hasUndefinedLongNote() || reviewSync == null) return 0;
+		if (!song.hasUndefinedLongNote()) return 0;
 		int fallback = player.getLnmode();
 		return playdata != null ? playdata.getLastPlayedLnMode(song.getSha256(), fallback) : fallback;
 	}
@@ -799,8 +874,69 @@ public final class MainController {
 		return sound;
 	}
 
-	public MusicDownloadProcessor getMusicDownloadProcessor(){
+	/** 外部楽曲ダウンローダー。有効でなければ null */
+	public SongDownloadService getSongDownloadService() {
 		return download;
+	}
+
+	/**
+	 * 楽曲のダウンロードを要求する。
+	 *
+	 * @param tableUrl 楽曲を選んだ難易度表のURL。なければ null
+	 * @return 要求を送った、または既に処理中なら true。ダウンローダーを使えなければ false
+	 */
+	public boolean requestSongDownload(SongData song, String tableUrl) {
+		if (download == null) {
+			return false;
+		}
+		DownloadRequest request = DownloadRequest.of(song, tableUrl);
+		if (request == null) {
+			return false;
+		}
+		return switch (download.submit(request)) {
+		case QUEUED -> {
+			messageRenderer.addMessage("download requested: " + request.displayName(), 3000, Color.LIME, 1);
+			yield true;
+		}
+		case ALREADY_QUEUED -> true;
+		case UNAVAILABLE -> false;
+		};
+	}
+
+	/** ダウンローダーの結果を反映し、進捗を表示する（メインスレッド） */
+	private void processDownloadEvents() {
+		for (SongDownloadService.Event event : download.drainEvents()) {
+			if (event instanceof SongDownloadService.Completed completed) {
+				for (String folder : completed.folders()) {
+					if (!downloadedFolders.contains(folder)) {
+						downloadedFolders.add(folder);
+					}
+				}
+				messageRenderer.addMessage("download completed: " + completed.request().displayName(), 5000, Color.LIME, 1);
+			} else if (event instanceof SongDownloadService.Failed failed) {
+				messageRenderer.addMessage("download failed: " + failed.request().displayName() + " : "
+						+ failed.error().getMessage(), 8000, Color.RED, 1);
+			} else if (event instanceof SongDownloadService.Notice notice) {
+				messageRenderer.addMessage(notice.message(), 8000, notice.error() ? Color.RED : Color.LIME, 1);
+			}
+		}
+		// メッセージのフォントは作成時の文字だけを持つため、文言が変わったら作り直す（1秒に1回まで）
+		String status = download.getStatusText();
+		long now = System.currentTimeMillis();
+		if (status == null) {
+			if (downloadMessage != null) {
+				downloadMessage.stop();
+				downloadMessage = null;
+				downloadMessageText = null;
+			}
+		} else if (!status.equals(downloadMessageText) && now - downloadMessageTime >= 1000) {
+			if (downloadMessage != null) {
+				downloadMessage.stop();
+			}
+			downloadMessage = messageRenderer.addMessage(status, Color.LIME, 1);
+			downloadMessageText = status;
+			downloadMessageTime = now;
+		}
 	}
 
 	public MusicSelector getMusicSelector() {
@@ -891,6 +1027,19 @@ public final class MainController {
 
 	private UpdateThread updateSong;
 
+	private ResourceBackfill resourceBackfill;
+
+	/** Checks charts registered before the resource check existed; idles during play and song updates. */
+	private void startResourceBackfill() {
+		if (getSongDatabase() == null || (resourceBackfill != null && resourceBackfill.isAlive())) {
+			return;
+		}
+		resourceBackfill = new ResourceBackfill(getSongDatabase(),
+				() -> getCurrentState() instanceof BMSPlayer || (updateSong != null && updateSong.isAlive()),
+				text -> messageRenderer.addMessage(text, 5000, Color.CYAN, 1));
+		resourceBackfill.start();
+	}
+
 	public void updateSong(String path) {
 		if (updateSong == null || !updateSong.isAlive()) {
 			updateSong = new SongUpdateThread(path);
@@ -906,15 +1055,6 @@ public final class MainController {
 			updateSong.start();
 		} else {
 			Logger.getGlobal().warning("楽曲更新中のため、更新要求は取り消されました");
-		}
-	}
-
-	private UpdateThread downloadIpfs;
-
-	public void downloadIpfsMessageRenderer(String message) {
-		if (downloadIpfs == null || !downloadIpfs.isAlive()) {
-			downloadIpfs = new DownloadMessageThread(message);
-			downloadIpfs.start();
 		}
 	}
 
@@ -949,6 +1089,7 @@ public final class MainController {
 			Message message = messageRenderer.addMessage(this.message, Color.CYAN, 1);
 			getSongDatabase().updateSongDatas(path, config.getBmsroot(), false, getInfoDatabase());
 			message.stop();
+			startResourceBackfill();
 		}
 	}
 
@@ -972,25 +1113,6 @@ public final class MainController {
 			if (td != null) {
 				accessor.getAccessor().write(td);
 				accessor.setTableData(td);
-			}
-			message.stop();
-		}
-	}
-
-	class DownloadMessageThread extends UpdateThread {
-		public DownloadMessageThread(String message) {
-			super(message);
-		}
-
-		public void run() {
-			Message message = messageRenderer.addMessage(this.message, Color.LIME, 1);
-			while (download != null && download.isDownload() && download.getMessage() != null) {
-				message.setText(download.getMessage());
-				try {
-					sleep(100);
-				} catch (InterruptedException e) {
-					e.printStackTrace();
-				}
 			}
 			message.stop();
 		}

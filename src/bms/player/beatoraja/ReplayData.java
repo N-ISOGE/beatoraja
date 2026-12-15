@@ -53,6 +53,10 @@ public final class ReplayData implements Validatable {
 	 * ゲージの種類
 	 */
 	public int gauge;
+	/**
+	 * BATTLE の 2P のゲージの種類。-1 は記録していない(1P と同じ)
+	 */
+	public int gauge2P = -1;
 	/** Missing in older replays, which always use beatoraja. */
 	public String primaryScoringRuleId;
 	public String requestedPrimaryScoringRuleId;
@@ -119,12 +123,25 @@ public final class ReplayData implements Validatable {
 	 */
 	public long date = 0;
 	/**
-	 * 7to9配置
+	 * KEY MODE CONVERT ({@link bms.player.beatoraja.pattern.KeyModeConvert} の ID)。
+	 * -1 は変換を記録していない旧形式。sevenToNinePattern / doubleoption から読み替える
+	 */
+	public int keyModeConvert = -1;
+	/**
+	 * 7to9配置。旧形式では 0 が 7to9 OFF を表す
 	 */
 	public int sevenToNinePattern = 0;
-	/** Null in legacy replays, which only recorded the conversion pattern. */
+	/**
+	 * 7to9 スクラッチ処理タイプ 0:そのまま 1:連打回避 2:交互。
+	 * 皿位置しか記録していない旧形式では null
+	 */
 	public Integer sevenToNineType;
+	/** 7to9 連打回避のしきい値 BPM。旧形式では null */
 	public Integer sevenToNineHranThresholdBPM;
+	/**
+	 * DOUBLE MIRROR の皿 0:手動 1:AUTO
+	 */
+	public int doubleMirrorScratch = 0;
 	/**
 	 * 譜面オプション
 	 */
@@ -138,13 +155,15 @@ public final class ReplayData implements Validatable {
 	
 	public long randomoption2seed = -1;
 	/**
-	 * DP用オプション
+	 * DP用オプション 0:OFF 1:FLIP。旧形式の 2(BATTLE)/3(BATTLE AS) は KEY MODE CONVERT の DOUBLE MIRROR を表す
 	 */
 	public int doubleoption = 0;
 	/**
 	 * プレイコンフィグ
 	 */
 	public PlayConfig config;
+	/** Initial BATTLE 2P speed/cover settings; null in older replays. */
+	public PlayConfig config2P;
 	
 	public void shrink() {
 		if (keylog.length == 0) return;

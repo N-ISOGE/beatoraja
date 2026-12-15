@@ -13,6 +13,7 @@ import bms.player.beatoraja.external.ScoreDataImporter;
 
 import bms.model.Mode;
 import bms.player.beatoraja.*;
+import bms.player.beatoraja.download.DownloaderManifest;
 import bms.player.beatoraja.input.controller.ControllerBackend;
 import bms.player.beatoraja.play.JudgeAlgorithm;
 import bms.player.beatoraja.play.SecondaryScoringRule;
@@ -31,6 +32,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.*;
 import javafx.stage.FileChooser.ExtensionFilter;
+import javafx.util.StringConverter;
 
 /**
  * Beatorajaの設定ダイアログ
@@ -186,6 +188,10 @@ public class PlayConfigurationView implements Initializable {
 	@FXML
 	private Spinner<Integer> hranthresholdbpm;
 	@FXML
+	private ComboBox<Integer> keymodeconvert;
+	@FXML
+	private ComboBox<Integer> doublemirrorscratch;
+	@FXML
 	private ComboBox<Integer> seventoninepattern;
 	@FXML
 	private ComboBox<Integer> seventoninetype;
@@ -231,7 +237,7 @@ public class PlayConfigurationView implements Initializable {
 	@FXML
 	private CheckBox enableIpfs;
 	@FXML
-	private TextField ipfsurl;
+	private ComboBox<String> downloader;
 
 	@FXML
 	private VBox skin;
@@ -285,16 +291,15 @@ public class PlayConfigurationView implements Initializable {
 	void initSecondaryScoringRules(ResourceBundle resources) {
 		primaryScoringRule.setConverter(new javafx.util.StringConverter<SecondaryScoringRule>() {
 			@Override public String toString(SecondaryScoringRule rule) {
-				if (rule == null) return "";
-				return rule == SecondaryScoringRule.RAINDROP || rule == SecondaryScoringRule.BEMUSE
-						? rule.displayName() + " (" + resources.getString("SECONDARY_SCORING_" + rule.name()) + ")" : rule.displayName();
+				return rule != null ? rule.displayName() : "";
 			}
 			@Override public SecondaryScoringRule fromString(String value) { return SecondaryScoringRule.byId(value); }
 		});
 		primaryScoringRule.getItems().add(SecondaryScoringRule.BEATORAJA);
 		for (var rule : SecondaryScoringRule.values()) {
 			if (rule == SecondaryScoringRule.BEATORAJA) continue;
-			primaryScoringRule.getItems().add(rule);
+			if (rule != SecondaryScoringRule.RAINDROP && rule != SecondaryScoringRule.BEMUSE)
+				primaryScoringRule.getItems().add(rule);
 			var check = new CheckBox(rule.displayName() + " (" + resources.getString("SECONDARY_SCORING_" + rule.name()) + ")");
 			check.setId("secondaryScoring-" + rule.id());
 			secondaryScoringChecks.put(rule, check);
@@ -319,7 +324,14 @@ public class PlayConfigurationView implements Initializable {
 		updatingPrimaryScoring = true;
 		try {
 			var mode = playconfig.getValue() != null ? Mode.valueOf(playconfig.getValue().name()) : Mode.BEAT_7K;
-			primaryScoringRule.setValue(player.getPrimaryScoringRule(mode));
+			var rule = player.getPrimaryScoringRule(mode);
+			if (!primaryScoringRule.getItems().contains(rule)) {
+				// Older profiles could select timing-only comparisons as the primary rule.
+				// Keep their effective beatoraja rule and preserve the separate comparison choices.
+				rule = SecondaryScoringRule.BEATORAJA;
+				player.setPrimaryScoringRule(mode, rule);
+			}
+			primaryScoringRule.setValue(rule);
 			updateVisibleScoringRules();
 		} finally { updatingPrimaryScoring = false; }
 	}
@@ -353,8 +365,11 @@ public class PlayConfigurationView implements Initializable {
 				"ALL-SCR", "RANDOM-EX", "S-RANDOM-EX" };
 		initComboBox(scoreop, scoreOptions);
 		initComboBox(scoreop2, scoreOptions);
-		initComboBox(doubleop, new String[] { "OFF", "FLIP", "BATTLE", "BATTLE AS" });
-		initComboBox(seventoninepattern, new String[] { "OFF", "SC1KEY2~8", "SC1KEY3~9", "SC2KEY3~9", "SC8KEY1~7", "SC9KEY1~7", "SC9KEY2~8" });
+		initComboBox(doubleop, new String[] { "OFF", "FLIP" });
+		initComboBox(keymodeconvert, new String[] { "OFF", "7 to 9", "DOUBLE MIRROR", "BATTLE" });
+		initComboBox(doublemirrorscratch, new String[] { arg1.getString("DOUBLE_MIRROR_SCRATCH_MANUAL"), arg1.getString("DOUBLE_MIRROR_SCRATCH_AUTO") });
+		// 皿位置は 1〜6。コンボボックスの項目番号 = 皿位置 - 1
+		initComboBox(seventoninepattern, new String[] { "SC1KEY2~8", "SC1KEY3~9", "SC2KEY3~9", "SC8KEY1~7", "SC9KEY1~7", "SC9KEY2~8" });
 		String[] seventoninestring = new String[]{arg1.getString("SEVEN_TO_NINE_OFF"),arg1.getString("SEVEN_TO_NINE_NO_MASHING"),arg1.getString("SEVEN_TO_NINE_ALTERNATION")};
 		initComboBox(seventoninetype, seventoninestring);
 		initComboBox(gaugeop, new String[] { "ASSIST EASY", "EASY", "NORMAL", "HARD", "EX-HARD", "HAZARD" });
@@ -423,6 +438,36 @@ public class PlayConfigurationView implements Initializable {
 	/**
 	 * ダイアログの項目を更新する
 	 */
+	/** downloader/ 配下のダウンローダーを選択肢にする。空文字列は「使用しない」 */
+	void updateDownloaders(Config config) {
+		final Map<String, String> names = new HashMap<>();
+		final List<String> ids = new ArrayList<>();
+		ids.add("");
+		for (DownloaderManifest manifest : DownloaderManifest.discover(DownloaderManifest.DEFAULT_ROOT)) {
+			ids.add(manifest.id);
+			names.put(manifest.id, manifest.toString());
+		}
+		if (!config.getDownloader().isEmpty() && !ids.contains(config.getDownloader())) {
+			ids.add(config.getDownloader());
+		}
+		downloader.setConverter(new StringConverter<String>() {
+			@Override
+			public String toString(String id) {
+				if (id == null || id.isEmpty()) {
+					return "-";
+				}
+				return names.getOrDefault(id, id + " (not found)");
+			}
+
+			@Override
+			public String fromString(String string) {
+				return string;
+			}
+		});
+		downloader.getItems().setAll(ids);
+		downloader.setValue(config.getDownloader());
+	}
+
 	public void update(Config config) {
 		this.config = config;
 		controllerBackend.setValue(config.getControllerBackend());
@@ -447,7 +492,7 @@ public class PlayConfigurationView implements Initializable {
         clipboardScreenshot.setSelected(config.isSetClipboardWhenScreenshot());
 
 		enableIpfs.setSelected(config.isEnableIpfs());
-		ipfsurl.setText(config.getIpfsUrl());
+		updateDownloaders(config);
 
 		if(players.getItems().contains(config.getPlayername())) {
 			players.setValue(config.getPlayername());
@@ -521,7 +566,9 @@ public class PlayConfigurationView implements Initializable {
 		scoreop.getSelectionModel().select(player.getRandom());
 		scoreop2.getSelectionModel().select(player.getRandom2());
 		doubleop.getSelectionModel().select(player.getDoubleoption());
-		seventoninepattern.getSelectionModel().select(player.getSevenToNinePattern());
+		keymodeconvert.getSelectionModel().select(player.getKeyModeConvert());
+		doublemirrorscratch.getSelectionModel().select(player.getDoubleMirrorScratch());
+		seventoninepattern.getSelectionModel().select(player.getSevenToNinePattern() - 1);
 		seventoninetype.getSelectionModel().select(player.getSevenToNineType());
 		exitpressduration.getValueFactory().setValue(player.getExitPressDuration());
 		chartpreview.setSelected(player.isChartPreview());
@@ -599,7 +646,7 @@ public class PlayConfigurationView implements Initializable {
         config.setCacheSkinImage(usecim.isSelected());
 
 		config.setEnableIpfs(enableIpfs.isSelected());
-		config.setIpfsUrl(ipfsurl.getText());
+		config.setDownloader(downloader.getValue() != null ? downloader.getValue() : "");
 
 		config.setClipboardWhenScreenshot(clipboardScreenshot.isSelected());
 
@@ -634,7 +681,9 @@ public class PlayConfigurationView implements Initializable {
 		player.setRandom(scoreop.getValue());
 		player.setRandom2(scoreop2.getValue());
 		player.setDoubleoption(doubleop.getValue());
-		player.setSevenToNinePattern(seventoninepattern.getValue());
+		player.setKeyModeConvert(keymodeconvert.getValue());
+		player.setDoubleMirrorScratch(doublemirrorscratch.getValue());
+		player.setSevenToNinePattern(seventoninepattern.getValue() + 1);
 		player.setSevenToNineType(seventoninetype.getValue());
 		player.setExitPressDuration(getValue(exitpressduration));
 		player.setChartPreview(chartpreview.isSelected());

@@ -171,7 +171,8 @@ public class JSONSkinLoader extends SkinLoader {
 				header.setCustomFiles(files);
 
 				int offsetLengthAddition = switch (header.getSkinType()) {
-					case PLAY_5KEYS, PLAY_7KEYS, PLAY_9KEYS, PLAY_10KEYS, PLAY_14KEYS, PLAY_24KEYS, PLAY_24KEYS_DOUBLE -> 4;
+					case PLAY_5KEYS, PLAY_7KEYS, PLAY_9KEYS, PLAY_10KEYS, PLAY_14KEYS, PLAY_24KEYS, PLAY_24KEYS_DOUBLE,
+					PLAY_5KEYS_BATTLE, PLAY_7KEYS_BATTLE, PLAY_9KEYS_BATTLE, PLAY_24KEYS_BATTLE -> 4;
 					default -> 0;
 				};
 				SkinHeader.CustomOffset[] offsets = new SkinHeader.CustomOffset[sk.offset.length + offsetLengthAddition];
@@ -187,7 +188,8 @@ public class JSONSkinLoader extends SkinLoader {
 					}
 				}
 				switch (header.getSkinType()) {
-					case PLAY_5KEYS, PLAY_7KEYS, PLAY_9KEYS, PLAY_10KEYS, PLAY_14KEYS, PLAY_24KEYS, PLAY_24KEYS_DOUBLE -> {
+					case PLAY_5KEYS, PLAY_7KEYS, PLAY_9KEYS, PLAY_10KEYS, PLAY_14KEYS, PLAY_24KEYS, PLAY_24KEYS_DOUBLE,
+					PLAY_5KEYS_BATTLE, PLAY_7KEYS_BATTLE, PLAY_9KEYS_BATTLE, PLAY_24KEYS_BATTLE -> {
 						offsets[sk.offset.length + 0] = new SkinHeader.CustomOffset("All offset(%)", SkinProperty.OFFSET_ALL, true, true, true, true, false, false);
 						offsets[sk.offset.length + 1] = new SkinHeader.CustomOffset("Notes offset", SkinProperty.OFFSET_NOTES_1P, false, false, false, true, false, false);
 						offsets[sk.offset.length + 2] = new SkinHeader.CustomOffset("Judge offset", SkinProperty.OFFSET_JUDGE_1P, true, true, true, true, false, true);
@@ -195,6 +197,20 @@ public class JSONSkinLoader extends SkinLoader {
 					}
 				}
 				header.setCustomOffsets(offsets);
+
+				SkinHeader.CustomNumber[] numbers = new SkinHeader.CustomNumber[sk.number.length];
+				for (int i = 0; i < sk.number.length; i++) {
+					JsonSkin.CustomNumber pr = sk.number[i];
+					numbers[i] = new SkinHeader.CustomNumber(pr.name, pr.min, pr.max, pr.def);
+					for(JsonSkin.Category category : sk.category) {
+						for(int index = 0;index < category.item.length;index++) {
+							if(category.item[index].equals(pr.category)) {
+								categories.get(category)[index] = numbers[i];
+							}
+						}
+					}
+				}
+				header.setCustomNumbers(numbers);
 				
 				SkinHeader.CustomCategory[] category = new SkinHeader.CustomCategory[sk.category.length];
 				for(int i = 0;i < sk.category.length;i++) {
@@ -287,7 +303,8 @@ public class JSONSkinLoader extends SkinLoader {
 
 			final JsonSkinObjectLoader objectLoader = switch(type) {
 				case MUSIC_SELECT ->  new JsonSelectSkinObjectLoader(this);
-				case PLAY_5KEYS, PLAY_7KEYS, PLAY_9KEYS, PLAY_10KEYS, PLAY_14KEYS, PLAY_24KEYS, PLAY_24KEYS_DOUBLE ->  new JsonPlaySkinObjectLoader(this);
+				case PLAY_5KEYS, PLAY_7KEYS, PLAY_9KEYS, PLAY_10KEYS, PLAY_14KEYS, PLAY_24KEYS, PLAY_24KEYS_DOUBLE,
+					PLAY_5KEYS_BATTLE, PLAY_7KEYS_BATTLE, PLAY_9KEYS_BATTLE, PLAY_24KEYS_BATTLE ->  new JsonPlaySkinObjectLoader(this);
 				case DECIDE -> new JsonDecideSkinObjectLoader(this);
 				case RESULT -> new JsonResultSkinObjectLoader(this);
 				case COURSE_RESULT -> new JsonCourseResultSkinObjectLoader(this);

@@ -265,33 +265,8 @@ public class LR2PlaySkinLoader extends LR2SkinCSVLoader<PlaySkin> {
 					scale[lane] = values[6] * dsth / srch;
 				}
 				if (lanerender == null) {
-					if(hcnend[0] == null) {
-						hcnend = lnend;
-					}
-					if(hcnstart[0] == null) {
-						hcnstart = lnstart;
-					}
-					if(hcnbody[0] == null) {
-						hcnbody = lnbody;
-					}
-					if(hcnbodya[0] == null) {
-						hcnbodya = lnbodya;
-					}
-					if(hcnbodyd[0] == null) {
-						hcnbodyd = hcnbody;
-					}
-					if(hcnbodyr[0] == null) {
-						hcnbodyr = hcnbodya;
-					}
-					final SkinSource[][] lns = new SkinSource[][]{ lnend, lnstart, lnbodya, lnbody, hcnend,
-							hcnstart, hcnbodya, hcnbody, hcnbodyr, hcnbodyd };
-					final SkinSource[][] lnss = new SkinSource[lnstart.length][10];
-					for(int i = 0;i < 10;i++) {
-						for(int j = 0;j < lnstart.length;j++) {
-							lnss[j][i] = lns[i][j];
-						}
-					}
-					lanerender = new SkinNote(note, lnss, mine);
+					// Keep the draw order here; bind images after all SRC definitions have been read.
+					lanerender = new SkinNote(new SkinSource[0], new SkinSource[0][], new SkinSource[0]);
 					lanerender.setOffsetID(readOffset(str, 21, new int[]{OFFSET_NOTES_1P}));
 					skin.add(lanerender);
 				}
@@ -896,7 +871,8 @@ public class LR2PlaySkinLoader extends LR2SkinCSVLoader<PlaySkin> {
 	}
 
 	public PlaySkin loadSkin(MainState player, SkinHeader header, IntIntMap option) throws IOException {
-		mode = type.getMode();
+		// BATTLE スキンは 2P のレーン(11〜17, 16)も定義するので、1P/2P を並べたモードでレーンを用意する
+		mode = type.getLaneMode();
 		note = new SkinSource[mode.key];
 		lnstart = new SkinSource[mode.key];
 		lnend = new SkinSource[mode.key];
@@ -929,6 +905,33 @@ public class LR2PlaySkinLoader extends LR2SkinCSVLoader<PlaySkin> {
 				laner[i].height = laner[i].height - (dsth - laneCoverPosition);
 			}
 		}
+		if(hcnend[0] == null) {
+			hcnend = lnend;
+		}
+		if(hcnstart[0] == null) {
+			hcnstart = lnstart;
+		}
+		if(hcnbody[0] == null) {
+			hcnbody = lnbody;
+		}
+		if(hcnbodya[0] == null) {
+			hcnbodya = lnbodya;
+		}
+		if(hcnbodyd[0] == null) {
+			hcnbodyd = hcnbody;
+		}
+		if(hcnbodyr[0] == null) {
+			hcnbodyr = hcnbodya;
+		}
+		final SkinSource[][] lns = new SkinSource[][]{ lnend, lnstart, lnbodya, lnbody, hcnend,
+				hcnstart, hcnbodya, hcnbody, hcnbodyr, hcnbodyd };
+		final SkinSource[][] lnss = new SkinSource[lnstart.length][10];
+		for(int i = 0;i < 10;i++) {
+			for(int j = 0;j < lnstart.length;j++) {
+				lnss[j][i] = lns[i][j];
+			}
+		}
+		lanerender.setSources(note, lnss, mine);
 		lanerender.setLaneRegion(laner, scale, dstnote2, skin);
 
 		SkinImage[] skinline = new SkinImage[lines[0] != null ? (lines[1] != null ? 2 : 1) : 0];
@@ -1010,6 +1013,12 @@ enum PlayCommand implements LR2SkinLoader.Command<LR2PlaySkinLoader> {
 	}),
 	LOADEND ((loader, str) -> {
 		loader.skin.setLoadend(Integer.parseInt(str[1]));
+	}),
+	/**
+	 * BATTLE で 1P と 2P を入れ替える。1P の入力でスキンの 2P 側のレーンを、2P の入力で 1P 側のレーンをプレイする
+	 */
+	FLIPSIDE ((loader, str) -> {
+		loader.skin.setFlipSide(true);
 	})
 	;
 

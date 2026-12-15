@@ -76,6 +76,10 @@ public final class PlayerConfig {
 	 */
 	private int gauge = 0;
 	/**
+	 * BATTLE の 2P のゲージの種類。-1 は 1P と同じ
+	 */
+	private int gauge2P = -1;
+	/**
 	 * 譜面オプション
 	 */
 	private int random;
@@ -197,9 +201,22 @@ public final class PlayerConfig {
 	private int autosavereplay[];
 
 	/**
-	 * 7to9 スクラッチ鍵盤位置関係 0:OFF 1:SC1KEY2~8 2:SC1KEY3~9 3:SC2KEY3~9 4:SC8KEY1~7 5:SC9KEY1~7 6:SC9KEY2~8
+	 * KEY MODE CONVERT 0:OFF 1:7to9 2:DOUBLE MIRROR ({@link KeyModeConvert})。
+	 * -1 は旧設定 (未指定)。その間は sevenToNinePattern が 1 以上なら 7to9 とみなす ({@link #getKeyModeConvert()})。
+	 * コンストラクタでも validate() が呼ばれるため、ここでは -1 を確定させず、変換を明示的に設定したときに確定する
+	 */
+	private int keyModeConvert = -1;
+
+	/**
+	 * 7to9 スクラッチ鍵盤位置関係 1:SC1KEY2~8 2:SC1KEY3~9 3:SC2KEY3~9 4:SC8KEY1~7 5:SC9KEY1~7 6:SC9KEY2~8。
+	 * 旧設定では 0 が 7to9 OFF を表していた
 	 */
 	private int sevenToNinePattern = 0;
+
+	/**
+	 * DOUBLE MIRROR の皿 0:手動 1:AUTO
+	 */
+	private int doubleMirrorScratch = 0;
 
 	/**
 	 * 7to9 スクラッチ処理タイプ 0:そのまま 1:連打回避 2:交互
@@ -390,6 +407,17 @@ public final class PlayerConfig {
 		this.gauge = gauge;
 	}
 
+	/**
+	 * BATTLE の 2P のゲージの種類。未設定なら 1P と同じ
+	 */
+	public int getGauge2P() {
+		return gauge2P >= 0 ? gauge2P : gauge;
+	}
+
+	public void setGauge2P(int gauge2P) {
+		this.gauge2P = MathUtils.clamp(gauge2P, 0, 5);
+	}
+
 	public int getRandom() {
 		return random;
 	}
@@ -458,8 +486,41 @@ public final class PlayerConfig {
 		return doubleoption;
 	}
 
+	/**
+	 * DP オプション 0:OFF 1:FLIP を設定する。
+	 * 旧設定の 2(BATTLE)/3(BATTLE AS) は KEY MODE CONVERT の DOUBLE MIRROR (手動/AUTO) として設定する
+	 */
 	public void setDoubleoption(int doubleoption) {
-		this.doubleoption = doubleoption;
+		resolveKeyModeConvert();
+		if (doubleoption >= 2) {
+			keyModeConvert = KeyModeConvert.DOUBLE_MIRROR.id();
+			doubleMirrorScratch = doubleoption == 3 ? 1 : 0;
+			this.doubleoption = 0;
+		} else {
+			this.doubleoption = KeyModeConvert.normalizeDoubleOption(doubleoption);
+		}
+	}
+
+	/**
+	 * KEY MODE CONVERT の ID ({@link KeyModeConvert#id()})
+	 */
+	public int getKeyModeConvert() {
+		if (keyModeConvert >= 0) {
+			return keyModeConvert;
+		}
+		return sevenToNinePattern > 0 ? KeyModeConvert.SEVEN_TO_NINE.id() : KeyModeConvert.OFF.id();
+	}
+
+	public void setKeyModeConvert(int keyModeConvert) {
+		this.keyModeConvert = KeyModeConvert.get(keyModeConvert).id();
+	}
+
+	public int getDoubleMirrorScratch() {
+		return doubleMirrorScratch;
+	}
+
+	public void setDoubleMirrorScratch(int doubleMirrorScratch) {
+		this.doubleMirrorScratch = MathUtils.clamp(doubleMirrorScratch, 0, 1);
 	}
 
 	public int getExtranoteDepth() {
@@ -876,12 +937,20 @@ public final class PlayerConfig {
 		this.hranThresholdBPM = hranThresholdBPM;
 	}
 
+	/**
+	 * 7to9 の皿位置 1〜6。旧設定の 0(OFF) は既定値 (SC2KEY3~9) を返す
+	 */
 	public int getSevenToNinePattern() {
-		return sevenToNinePattern;
+		return sevenToNinePattern >= 1 && sevenToNinePattern <= 6 ? sevenToNinePattern
+				: KeyModeConvert.Setting.DEFAULT_SEVEN_TO_NINE_PATTERN;
 	}
 
+	/**
+	 * 7to9 の皿位置 1〜6 を設定する。変換の種類は変えない
+	 */
 	public void setSevenToNinePattern(int sevenToNinePattern) {
-		this.sevenToNinePattern = sevenToNinePattern;
+		resolveKeyModeConvert();
+		this.sevenToNinePattern = MathUtils.clamp(sevenToNinePattern, 1, 6);
 	}
 
 	public int getSevenToNineType() {
@@ -1063,6 +1132,32 @@ public final class PlayerConfig {
 		secondaryScoringRuleIds = rules.toArray(String[]::new);
 	}
 
+	/**
+	 * 旧設定の 7to9 (sevenToNinePattern 1〜6) と DP オプションの BATTLE (doubleoption 2/3) を
+	 * KEY MODE CONVERT に移す。両方有効だった場合は、7KEYS で実際に効いていた BATTLE を優先する
+	 */
+	private void migrateKeyModeConvert() {
+		if (doubleoption >= 2) {
+			keyModeConvert = KeyModeConvert.DOUBLE_MIRROR.id();
+			doubleMirrorScratch = doubleoption == 3 ? 1 : 0;
+		}
+		doubleoption = KeyModeConvert.normalizeDoubleOption(doubleoption);
+		if (keyModeConvert >= 0) {
+			keyModeConvert = KeyModeConvert.get(keyModeConvert).id();
+		}
+		doubleMirrorScratch = MathUtils.clamp(doubleMirrorScratch, 0, 1);
+		sevenToNinePattern = MathUtils.clamp(sevenToNinePattern, 0, 6);
+	}
+
+	/**
+	 * 未指定 (旧設定) の KEY MODE CONVERT を、旧設定から読み取った値で確定する
+	 */
+	private void resolveKeyModeConvert() {
+		if (keyModeConvert < 0) {
+			keyModeConvert = getKeyModeConvert();
+		}
+	}
+
 	public void validate() {
 		setSecondaryScoringRuleIds(secondaryScoringRuleIds);
 		validateShortcuts();
@@ -1135,11 +1230,12 @@ public final class PlayerConfig {
 		}
 
 		gauge = MathUtils.clamp(gauge, 0, 5);
+		gauge2P = gauge2P < 0 ? -1 : MathUtils.clamp(gauge2P, 0, 5);
 		gaugeAutoShift = MathUtils.clamp(gaugeAutoShift, GAUGEAUTOSHIFT_NONE, GAUGEAUTOSHIFT_SELECT_TO_UNDER);
 		bottomShiftableGauge = MathUtils.clamp(bottomShiftableGauge, GrooveGauge.ASSISTEASY, GrooveGauge.NORMAL);
 		random = MathUtils.clamp(random, 0, 9);
 		random2 = MathUtils.clamp(random2, 0, 9);
-		doubleoption = MathUtils.clamp(doubleoption, 0, 3);
+		migrateKeyModeConvert();
 		name = sanitizePlayerName(name);
 		chartReplicationMode = chartReplicationMode != null && !chartReplicationMode.isBlank() ? chartReplicationMode : "NONE";
 		targetid = targetid != null && !targetid.isBlank() ? targetid : "MAX";
@@ -1170,7 +1266,6 @@ public final class PlayerConfig {
 		if(autosavereplay.length != 4) {
 			autosavereplay = Arrays.copyOf(autosavereplay, 4);
 		}
-		sevenToNinePattern = MathUtils.clamp(sevenToNinePattern, 0, 6);
 		sevenToNineType = MathUtils.clamp(sevenToNineType, 0, 2);
 		exitPressDuration = MathUtils.clamp(exitPressDuration, EXIT_PRESS_DURATION_MIN, EXIT_PRESS_DURATION_MAX);
 
@@ -1425,7 +1520,7 @@ public final class PlayerConfig {
 	}
 
 	public static boolean writeWithResult(String playerpath, PlayerConfig player) {
-		if (player == null) {
+		if (player == null || bms.player.beatoraja.preview.PreviewGuard.blocks("player config write")) {
 			return false;
 		}
 		Path directory = getPlayerDirectory(playerpath, player.getId());

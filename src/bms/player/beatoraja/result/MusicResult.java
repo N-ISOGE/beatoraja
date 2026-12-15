@@ -20,6 +20,7 @@ import bms.player.beatoraja.MainController.IRStatus;
 import bms.player.beatoraja.MainState.MainStateType;
 import bms.player.beatoraja.input.BMSPlayerInputProcessor;
 import bms.player.beatoraja.ir.*;
+import bms.player.beatoraja.pattern.KeyModeConvert;
 import bms.player.beatoraja.play.BMSPlayerRule;
 import bms.player.beatoraja.play.GrooveGauge;
 import bms.player.beatoraja.play.SecondaryScoringRule;
@@ -97,6 +98,11 @@ public class MusicResult extends AbstractResult {
 		super(main, MainStateType.RESULT);
 	}
 
+	/** タイマーと PlayerResource を指定して作る(スキンプレビューのデモ画面用) */
+	protected MusicResult(MainController main, TimerManager timer, PlayerResource resource) {
+		super(main, MainStateType.RESULT, timer, resource);
+	}
+
 	public void create() {
 		prepareScoreDisplay();
 		for(int i = 0;i < REPLAY_SIZE;i++) {
@@ -110,8 +116,8 @@ public class MusicResult extends AbstractResult {
 		}
 
 		updateScoreDatabase();
-		// リプレイの自動保存
-		if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY) {
+		// リプレイの自動保存。BATTLE は自己ベストと比べる条件が意味を持たず、通常のリプレイを上書きしうるので自動保存しない
+		if (resource.getScoreData() != null && resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && !isBattleResult()) {
 			for (int i = 0; i < REPLAY_SIZE; i++) {
 				if (ReplayAutoSaveConstraint.get(resource.getPlayerConfig().getAutoSaveReplay()[i]).isQualified(oldscore,
 						resource.getScoreData())) {
@@ -151,6 +157,14 @@ public class MusicResult extends AbstractResult {
 
 	public boolean canSwitchScoreDisplay() {
 		return !alternateScores.isEmpty();
+	}
+
+	public void changeScoreDisplay(int direction) {
+		if (!canSwitchScoreDisplay() || getSkin() == null || getSkin().isTextInputActive()
+				|| timer.isTimerOn(TIMER_FADEOUT) || !timer.isTimerOn(TIMER_STARTINPUT)
+				|| timer.getNowTime() <= getSkin().getInput()) return;
+		scoreDisplayIndex = Math.floorMod(scoreDisplayIndex + (direction >= 0 ? 1 : -1), alternateScores.size() + 1);
+		updateScoreRuleNotice();
 	}
 
 	public boolean isShowingSecondaryScore() {
@@ -219,7 +233,7 @@ public class MusicResult extends AbstractResult {
 	public float getDisplayGaugeValue() {
 		var history = getDisplayGaugeHistory();
 		if (history == null) return super.getDisplayGaugeValue();
-		return history.values()[getGaugeType()].peek();
+		return getGaugeHistoryValue(history.values(), getGaugeType());
 	}
 
 	private void changeGaugeGraph() {
@@ -341,7 +355,7 @@ public class MusicResult extends AbstractResult {
 					? standard.gaugeHistory().gauge().getType() : score.getGauge();
 			completed = standard.completed();
 		}
-		if (score == null) return null;
+		if (score == null || isBattleResult()) return null;
 		FloatArray history = gauges != null && gauge >= 0 && gauge < gauges.length ? gauges[gauge] : null;
 		return new IRScoreSelection(score, previous != null ? previous : new ScoreData(),
 				completed && history != null && history.size > 0 && history.peek() > 0);
@@ -415,7 +429,7 @@ public class MusicResult extends AbstractResult {
 		}
 
 		final ScoreData cscore = resource.getCourseScoreData();
-		play(newscore.getClear() != Failed.id && (cscore == null || cscore.getClear() != Failed.id) ? RESULT_CLEAR : RESULT_FAIL
+		if (newscore != null) play(newscore.getClear() != Failed.id && (cscore == null || cscore.getClear() != Failed.id) ? RESULT_CLEAR : RESULT_FAIL
 				,resource.getConfig().getAudioConfig().isLoopResultSound());
 	}
 
@@ -504,8 +518,8 @@ public class MusicResult extends AbstractResult {
 						main.changeState(MainStateType.PLAY);
 					} else if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY
 							&& key == ResultKeyProperty.ResultKey.REPLAY_SAME) {
-						// 同じ譜面でリプレイ
-						if(resource.isUpdateScore()) {
+						// 同じ譜面でリプレイ。BATTLE はスコアを保存しないので、アシスト扱いでも同じ譜面でリプレイできる
+						if(resource.isUpdateScore() || isBattleResult()) {
 							Logger.getGlobal().info("同じ譜面でリプレイ");							
 						} else {
 							Logger.getGlobal().info("アシストモード時は同じ譜面でリプレイできません");
@@ -541,8 +555,7 @@ public class MusicResult extends AbstractResult {
 		if (!timer.isTimerOn(TIMER_FADEOUT) && timer.isTimerOn(TIMER_STARTINPUT)) {
 			if (time > getSkin().getInput()) {
 				if (switchPressed) {
-					scoreDisplayIndex = (scoreDisplayIndex + 1) % (alternateScores.size() + 1);
-					updateScoreRuleNotice();
+					changeScoreDisplay(1);
 				}
 				boolean ok = false;
 				for (int i = 0; i < property.getAssignLength(); i++) {
@@ -588,10 +601,18 @@ public class MusicResult extends AbstractResult {
 		}
 	}
 
+	/**
+	 * BATTLE(KEY MODE CONVERT)のプレイの結果か。BATTLE のスコアは保存・IR 送信せず、リプレイは手動でだけ保存する
+	 */
+	boolean isBattleResult() {
+		return KeyModeConvert.isBattle(resource.getReplayData());
+	}
+
 	public void saveReplayData(int index) {
 		if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && resource.getCourseBMSModels() == null
 				&& resource.getScoreData() != null) {
-			if (saveReplay[index] != ReplayStatus.SAVED && resource.isUpdateScore()) {
+			// BATTLE はアシスト扱いだがスコアを残さないので、リプレイだけは保存できる
+			if (saveReplay[index] != ReplayStatus.SAVED && (resource.isUpdateScore() || isBattleResult())) {
 				ReplayData rd = resource.getReplayData();
 				if (main.getPlayDataAccessor().wrireReplayData(rd, resource.getBMSModel(),
 						resource.getPlayerConfig().getLnmode(), index)) {
@@ -603,8 +624,11 @@ public class MusicResult extends AbstractResult {
 	}
 
 	private void updateScoreDatabase() {
+		resetResultScore();
 		ScoreData newscore = resource.getScoreData();
 		if (newscore == null) {
+			scoreDisplayIndex = 0;
+			alternateScores = List.of();
 			if (resource.getCourseScoreData() != null) {
 				resource.getCourseScoreData()
 						.setMinbp(resource.getCourseScoreData().getMinbp() + resource.getBMSModel().getTotalNotes());
@@ -656,7 +680,9 @@ public class MusicResult extends AbstractResult {
 				resource.getPlayerConfig().getLnmode());
 		oldscore = oldsc != null ? oldsc : new ScoreData();
 
-		getScoreDataProperty().setTargetScore(oldscore.getExscore(), resource.getTargetScoreData() != null ? resource.getTargetScoreData().getExscore() : 0, resource.getBMSModel().getTotalNotes());
+		// BATTLE のターゲットは 2P。ノーツ数は片側の数
+		getScoreDataProperty().setTargetScore(oldscore.getExscore(), resource.getTargetScoreData() != null ? resource.getTargetScoreData().getExscore() : 0,
+				isBattleResult() ? newscore.getNotes() : resource.getBMSModel().getTotalNotes());
 		getScoreDataProperty().update(newscore);
 		// duration average
 		int count = 0;
@@ -682,6 +708,7 @@ public class MusicResult extends AbstractResult {
 
 		// コースモードの場合はコーススコアに加算・累積する
 		if (resource.getCourseBMSModels() != null) {
+			resource.setCourseTimingDistribution(timingDistribution.getTimingDistribution());
 			if (resource.getScoreData().getClear() == Failed.id) {
 				resource.getScoreData().setClear(NoPlay.id);
 			}
@@ -759,7 +786,10 @@ public class MusicResult extends AbstractResult {
 			newscore = cscore;
 		}
 
-		if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY
+		if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && isBattleResult()) {
+			// BATTLE は 1P/2P の対戦なので、SP 譜面のスコア(ランプ・プレイ回数を含む)には残さない
+			Logger.getGlobal().info("BATTLE のため、スコア登録はされません");
+		} else if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY
 				&& newscore.getRule() != BMSPlayerRule.LunaticRave2) {
 			main.getPlayDataAccessor().writeScoreData(resource.getScoreData(), resource.getBMSModel(),
 					resource.getPlayerConfig().getLnmode(), resource.isUpdateScore());
@@ -789,7 +819,9 @@ public class MusicResult extends AbstractResult {
 
 	public int getTotalNotes() {
 		var score = getDisplayScore();
-		return score != null ? score.getNotes() : resource.getBMSModel().getTotalNotes();
+		if (score != null) return score.getNotes();
+		var model = resource.getBMSModel();
+		return model != null ? model.getTotalNotes() : Integer.MIN_VALUE;
 	}
 
 	public ScoreData getNewScore() {

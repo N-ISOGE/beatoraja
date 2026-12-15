@@ -73,17 +73,23 @@ public abstract class SkinObject extends DisposableObject {
 	/**
 	 * An object whose timer is definitely off is hidden whatever its draw conditions return,
 	 * so side-effect free conditions are not evaluated then. This saves Lua calls for closed
-	 * skin menus. On by default; {@code -Dbeatoraja.skin.skipDrawWhenTimerOff=false} restores
-	 * evaluating every condition (see docs/skip-draw-when-timer-off.md).
+	 * skin menus. Opt-in only: the bytecode heuristic cannot detect indirect side effects.
+	 * Enable with {@code -Dbeatoraja.skin.skipDrawWhenTimerOff=true} after checking the skin.
 	 */
 	static final boolean SKIP_DRAW_WHEN_TIMER_OFF =
-			!"false".equalsIgnoreCase(System.getProperty("beatoraja.skin.skipDrawWhenTimerOff"));
+			Boolean.getBoolean("beatoraja.skin.skipDrawWhenTimerOff");
 	private BooleanProperty[] skippableChecked;
 	private boolean drawSkippable;
 	/**
 	 * 描画条件のマウス範囲
 	 */
 	private Rectangle mouseRect = null;
+	/**
+	 * クリック・マウスオーバーが有効なパネル(LR2の panel 欄)。{@link #PANEL_ANY} なら常に有効、
+	 * 0 はパネルが開いていないときだけ、1以上はそのパネルが開いているときだけ有効
+	 */
+	private int panel = PANEL_ANY;
+	public static final int PANEL_ANY = -1;
 	/**
 	 * 画像の伸縮方法の指定
 	 */
@@ -362,11 +368,12 @@ public abstract class SkinObject extends DisposableObject {
 		final TimerProperty timer = dsttimer;
 
 		if (timer != null) {
-			if (timer.isOff(state)) {
+			final long timerValue = timer.getOrOff(state);
+			if (timerValue == Long.MIN_VALUE) {
 				draw = false;
 				return;
 			}
-			time -= timer.get(state);
+			time -= timerValue;
 		}
 
 		final long lasttime = endtime;
@@ -618,8 +625,8 @@ public abstract class SkinObject extends DisposableObject {
 		region.x += offsetX;
 		region.y += offsetY;
 		prepareClip(offsetX, offsetY);
-		if (mouseRect != null && !mouseRect.contains(state.main.getInputProcessor().getMouseX() -region.x,
-				state.main.getInputProcessor().getMouseY() - region.y)) {
+		if (mouseRect != null && (!isPanelActive(state) || !mouseRect.contains(state.main.getInputProcessor().getMouseX() -region.x,
+				state.main.getInputProcessor().getMouseY() - region.y))) {
 			draw = false;
 			return;
 		}
@@ -886,6 +893,19 @@ public abstract class SkinObject extends DisposableObject {
 
 	public TimerProperty getDestinationTimer() {
 		return dsttimer;
+	}
+
+	public int getPanel() {
+		return panel;
+	}
+
+	public void setPanel(int panel) {
+		this.panel = panel < 0 ? PANEL_ANY : panel;
+	}
+
+	/** 現在のパネルでクリック・マウスオーバーが有効か */
+	public boolean isPanelActive(MainState state) {
+		return panel == PANEL_ANY || panel == state.getPanelState();
 	}
 	
 	public final int getImageType() {

@@ -2,6 +2,7 @@ package bms.player.beatoraja.audio;
 
 import bms.model.BMSModel;
 import bms.model.Note;
+import bms.player.beatoraja.song.ResourceResolver;
 import bms.player.beatoraja.song.SongResource;
 
 import java.nio.file.Files;
@@ -134,7 +135,57 @@ public interface AudioDriver extends Disposable {
 	 */
 	public void play(Note n, float volume, int pitch);
 
+	/**
+	 * 指定したNoteの音を、指定したバスに送って鳴らす。
+	 * バスを扱わないドライバでは {@link #play(Note, float, int)} と同じ。
+	 *
+	 * @param bus 送り先のバス
+	 */
+	default void play(Note n, float volume, int pitch, AudioBus bus) {
+		play(n, volume, pitch);
+	}
+
 	public void play(int judge, boolean fast);
+
+	/**
+	 * MASTERイコライザーに対応しているか。ソフトウェアミキサーを持つドライバのみ対応する。
+	 */
+	default boolean isEqualizerSupported() {
+		return false;
+	}
+
+	/**
+	 * MASTERイコライザーの設定を反映する。再生中も可能。非対応ドライバでは何もしない。
+	 */
+	default void setEqualizer(EqualizerSettings settings) {
+	}
+
+	/**
+	 * 現在のMASTERイコライザー設定。非対応ドライバでは {@link EqualizerSettings#FLAT}。
+	 */
+	default EqualizerSettings getEqualizer() {
+		return EqualizerSettings.FLAT;
+	}
+
+	/**
+	 * FX(LR2 の FX#0 - FX#2)に対応しているか。ソフトウェアミキサーを持つドライバのみ対応する。
+	 */
+	default boolean isEffectSupported() {
+		return false;
+	}
+
+	/**
+	 * FXの設定を反映する。再生中も可能。非対応ドライバでは何もしない。
+	 */
+	default void setEffects(EffectSettings settings) {
+	}
+
+	/**
+	 * 現在のFX設定。非対応ドライバでは {@link EffectSettings#NONE}。
+	 */
+	default EffectSettings getEffects() {
+		return EffectSettings.NONE;
+	}
 	/**
 	 * 指定したNoteの音を止める。nullの場合は再生されている音を全て止める
 	 * 
@@ -205,23 +256,14 @@ public interface AudioDriver extends Disposable {
 	 * extension fallback used by BMS #WAV definitions.
 	 */
 	public static SongResource[] getResources(SongResource resource) {
-		final String[] extensions = { ".wav", ".flac", ".ogg", ".mp3" };
 		List<SongResource> result = new ArrayList<>();
 		try {
-			if (resource.exists()) {
-				result.add(resource);
-			}
-			String filename = resource.name();
-			int index = filename.lastIndexOf('.');
-			String name = index < 0 ? filename : filename.substring(0, index);
-			String extension = index < 0 ? "" : filename.substring(index);
-			for (String candidateExtension : extensions) {
-				if (candidateExtension.equalsIgnoreCase(extension)) {
-					continue;
-				}
-				SongResource candidate = resource.parent().resolve(name + candidateExtension);
-				if (candidate.exists()) {
-					result.add(candidate);
+			final String filename = resource.name();
+			for (String candidate : ResourceResolver.soundCandidates(filename)) {
+				final SongResource candidateResource = candidate.equals(filename) ? resource
+						: resource.parent().resolve(candidate);
+				if (candidateResource.exists()) {
+					result.add(candidateResource);
 				}
 			}
 		} catch (Exception ignored) {

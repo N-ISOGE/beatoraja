@@ -223,6 +223,18 @@ public class Config implements Validatable {
 	private boolean updatesong = false;
 
 	/**
+	 * Shows a message on the decide screen when key sound files of the chart are
+	 * missing.
+	 */
+	private boolean missingResourceNotice = true;
+
+	/**
+	 * Minimum share of sound events (percent) whose #WAV file is missing before
+	 * the decide-screen message is shown. 0 shows it for any missing key sound.
+	 */
+	private int missingResourceNoticeThreshold = 1;
+
+	/**
 	 * Whether song database updates also scan charts stored in ZIP or RAR archives.
 	 */
 	private boolean scanSongArchives = false;
@@ -241,8 +253,10 @@ public class Config implements Validatable {
 	/** Enables low-frequency resource summaries at main-state transitions. */
 	private boolean memoryDiagnostics = false;
 
+	/** ipfs フォルダを楽曲ルートに加える（従来の IPFS ダウンロード済み楽曲の読み込み用） */
 	private boolean enableIpfs = true;
-	private String ipfsurl = "https://gateway.ipfs.io/";
+	/** 有効にする外部楽曲ダウンローダーの id（downloader/&lt;id&gt;/）。空なら無効 */
+	private String downloader = "";
 
 	private int irSendCount = 5;
 
@@ -526,6 +540,22 @@ public class Config implements Validatable {
 		return updatesong;
 	}
 
+	public boolean isMissingResourceNotice() {
+		return missingResourceNotice;
+	}
+
+	public void setMissingResourceNotice(boolean missingResourceNotice) {
+		this.missingResourceNotice = missingResourceNotice;
+	}
+
+	public int getMissingResourceNoticeThreshold() {
+		return missingResourceNoticeThreshold;
+	}
+
+	public void setMissingResourceNoticeThreshold(int missingResourceNoticeThreshold) {
+		this.missingResourceNoticeThreshold = missingResourceNoticeThreshold;
+	}
+
 	public void setUpdatesong(boolean updatesong) {
 		this.updatesong = updatesong;
 	}
@@ -606,12 +636,12 @@ public class Config implements Validatable {
 		this.enableIpfs = enableIpfs;
 	}
 
-	public String getIpfsUrl() {
-		return ipfsurl;
+	public String getDownloader() {
+		return downloader;
 	}
 
-	public void setIpfsUrl(String ipfsUrl) {
-		this.ipfsurl = ipfsUrl;
+	public void setDownloader(String downloader) {
+		this.downloader = downloader;
 	}
 
 	public String getSongpath() {
@@ -717,14 +747,15 @@ public class Config implements Validatable {
 		stagefilePixmapGen = MathUtils.clamp(stagefilePixmapGen, 0, 100);
 		bannerPixmapGen = MathUtils.clamp(bannerPixmapGen, 0, 100);
 		songResourceGen = MathUtils.clamp(songResourceGen, 0, 100);
+		missingResourceNoticeThreshold = MathUtils.clamp(missingResourceNoticeThreshold, 0, 100);
 
 		bmsroot = sanitizePathList(bmsroot);
 		tableURL = sanitizeTextList(tableURL, DEFAULT_TABLEURL);
 
 		bga = MathUtils.clamp(bga, 0, 2);
 		bgaExpand = MathUtils.clamp(bgaExpand, 0, 2);
-		if (ipfsurl == null || ipfsurl.isBlank() || ipfsurl.length() > MAX_CONFIG_PATH_LENGTH) {
-			ipfsurl = "https://gateway.ipfs.io/";
+		if (!bms.player.beatoraja.download.DownloaderManifest.isValidId(downloader)) {
+			downloader = "";
 		}
 
 		songpath = sanitizePath(songpath, SONGPATH_DEFAULT);
@@ -823,7 +854,7 @@ public class Config implements Validatable {
 	}
 
 	public static void write(Config config) {
-		if (config == null) {
+		if (config == null || bms.player.beatoraja.preview.PreviewGuard.blocks("config write")) {
 			return;
 		}
 		config.validate();
