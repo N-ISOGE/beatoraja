@@ -27,9 +27,11 @@ public final class MainLoaderVersionTest {
         }
         check(rejectedInvalid, "both invalid name and tag_name must throw IOException");
 
+        // The running version, so the check does not depend on which release this build is.
+        String running = MainController.getVersion().replaceFirst("^beatoraja\\s+", "");
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/current", exchange -> {
-            byte[] body = "{\"name\":\"beatoraja 0.8.9\",\"tag_name\":\"v0.8.9\"}".getBytes(StandardCharsets.UTF_8);
+            byte[] body = ("{\"name\":\"beatoraja " + running + "\",\"tag_name\":\"v" + running + "\"}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
             exchange.sendResponseHeaders(200, body.length);
             try (var os = exchange.getResponseBody()) {
@@ -37,7 +39,7 @@ public final class MainLoaderVersionTest {
             }
         });
         server.createContext("/newer", exchange -> {
-            byte[] body = "{\"name\":\"beatoraja 0.9.0\",\"tag_name\":\"v0.9.0\"}".getBytes(StandardCharsets.UTF_8);
+            byte[] body = "{\"name\":\"beatoraja 99.0.0\",\"tag_name\":\"v99.0.0\"}".getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
             exchange.sendResponseHeaders(200, body.length);
             try (var os = exchange.getResponseBody()) {
@@ -48,14 +50,12 @@ public final class MainLoaderVersionTest {
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             MainLoader.GithubVersionChecker current = new MainLoader.GithubVersionChecker(base + "/current");
-            if (MainController.getVersion().contains("0.8.9")) {
-                check("最新版を利用中です".equals(current.getMessage()), "current version recognized: " + current.getMessage());
-                check(current.getDownloadURL() == null, "current version has no download URL");
-            }
+            check("最新版を利用中です".equals(current.getMessage()), "current version recognized: " + current.getMessage());
+            check(current.getDownloadURL() == null, "current version has no download URL");
 
             MainLoader.GithubVersionChecker newer = new MainLoader.GithubVersionChecker(base + "/newer");
-            check("最新版[0.9.0]を利用可能です。".equals(newer.getMessage()), "newer version message: " + newer.getMessage());
-            check("https://mocha-repository.info/download/beatoraja0.9.0.zip".equals(newer.getDownloadURL()),
+            check("最新版[99.0.0]を利用可能です。".equals(newer.getMessage()), "newer version message: " + newer.getMessage());
+            check("https://mocha-repository.info/download/beatoraja99.0.0.zip".equals(newer.getDownloadURL()),
                     "normalized download URL: " + newer.getDownloadURL());
             System.out.println("MainLoaderVersionTest PASS");
         } finally {
