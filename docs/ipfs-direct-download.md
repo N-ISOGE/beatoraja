@@ -17,9 +17,10 @@ A CID that is already in `ipfs/<cid>/` is not downloaded again. Content over 1 G
 1. **Local IPFS node (IPFS Desktop or Kubo)** – used first. The API address is read from `$IPFS_PATH/api` or `~/.ipfs/api`
    (IPFS Desktop writes it there), then `127.0.0.1:5001` is tried. Only loopback addresses are used.
    Downloading through the node also caches the blocks in it, so you can pin the content in IPFS Desktop to keep sharing it.
-2. **Public gateway** – used only when no local node answers. Set it in **IPFS gateway** (default `https://ipfs.io`).
-   The content is requested as `<gateway>/ipfs/<cid>?format=tar`. Some gateways refuse large or automated requests;
-   use a local node in that case.
+2. **Gateway** – used only when no local node answers, and only if **IPFS gateway** is set (empty by default).
+   The content is requested as `<gateway>/ipfs/<cid>?format=tar`, so the gateway must serve tar archives,
+   for example a Kubo gateway on another machine you run. The large public gateways (ipfs.io, dweb.link) no longer
+   return content to programs other than browsers, so a local node is the practical way.
 
 ## With IPFS Desktop only
 

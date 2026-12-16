@@ -27,11 +27,11 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
  * IPFS の CID を指定して楽曲フォルダを ipfs/&lt;cid&gt;/ へ取得する。
  * 難易度表や外部ダウンローダーとは独立している。
  * 取得元はローカルの IPFS ノード（IPFS Desktop / Kubo の API）を優先し、
- * 見つからなければ公開ゲートウェイの tar 形式を使う。
+ * 見つからなければ、設定されたゲートウェイの tar 形式（?format=tar）を使う。
+ * ipfs.io や dweb.link はブラウザ以外に内容を返さなくなったため、既定のゲートウェイは置かない。
  */
 public final class IpfsFetcher {
 
-	public static final String DEFAULT_GATEWAY = "https://ipfs.io";
 	public static final long DEFAULT_MAX_BYTES = 1L << 30;
 	public static final Path DEFAULT_ROOT = Path.of("ipfs");
 
@@ -66,11 +66,10 @@ public final class IpfsFetcher {
 		this.maxBytes = maxBytes;
 	}
 
-	/** ipfs/ フォルダ、ローカルノードの自動検出、指定ゲートウェイ（空なら既定）で作る */
+	/** ipfs/ フォルダ、ローカルノードの自動検出、指定ゲートウェイ（空ならなし）で作る */
 	public static IpfsFetcher createDefault(String gateway) {
-		String gw = gateway == null || gateway.isBlank() ? DEFAULT_GATEWAY : gateway;
 		return new IpfsFetcher(DEFAULT_ROOT, localApiCandidates(System.getenv("IPFS_PATH"), System.getProperty("user.home")),
-				gw, DEFAULT_MAX_BYTES);
+				gateway, DEFAULT_MAX_BYTES);
 	}
 
 	public void cancel() {
@@ -199,9 +198,21 @@ public final class IpfsFetcher {
 				Logger.getGlobal().warning("IPFS local node failed (" + api + "): " + e.getMessage());
 			}
 		}
+		String noNode = localError == null ? "No local IPFS node found. Start IPFS Desktop (or Kubo)" : null;
 		if (gateway.isEmpty()) {
-			throw localError != null ? localError : new IOException("No IPFS node found and no gateway is set.");
+			throw localError != null ? localError : new IOException(noNode + ", or set an IPFS gateway.");
 		}
+		try {
+			return fetchFromGateway(cid, target, progress);
+		} catch (IOException e) {
+			if (noNode == null || cancelled) {
+				throw e;
+			}
+			throw new IOException(noNode + ". Gateway: " + e.getMessage(), e);
+		}
+	}
+
+	private Result fetchFromGateway(String cid, Path target, Progress progress) throws IOException {
 		URI gw;
 		try {
 			gw = URI.create(gateway.endsWith("/") ? gateway : gateway + "/");
@@ -266,7 +277,7 @@ public final class IpfsFetcher {
 			if (res.body() instanceof InputStream in) {
 				in.close();
 			}
-			throw new IOException("HTTP " + res.statusCode() + " from " + req.uri().getHost() + ":" + req.uri().getPort());
+			throw new IOException("HTTP " + res.statusCode() + " from " + req.uri().getAuthority());
 		}
 		return res;
 	}

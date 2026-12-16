@@ -257,8 +257,8 @@ public class Config implements Validatable {
 	private boolean enableIpfs = true;
 	/** 有効にする外部楽曲ダウンローダーの id（downloader/&lt;id&gt;/）。空なら無効 */
 	private String downloader = "";
-	/** CID を直接取得するとき、ローカルの IPFS ノードがなければ使う公開ゲートウェイ */
-	private String ipfsGateway = bms.player.beatoraja.download.IpfsFetcher.DEFAULT_GATEWAY;
+	/** CID を直接取得するとき、ローカルの IPFS ノードがなければ使うゲートウェイ（?format=tar 対応）。空なら使わない */
+	private String ipfsGateway = "";
 
 	private int irSendCount = 5;
 
@@ -768,7 +768,7 @@ public class Config implements Validatable {
 			downloader = "";
 		}
 		if (ipfsGateway == null || !ipfsGateway.matches("(?i)https?://\\S+")) {
-			ipfsGateway = bms.player.beatoraja.download.IpfsFetcher.DEFAULT_GATEWAY;
+			ipfsGateway = "";
 		}
 
 		songpath = sanitizePath(songpath, SONGPATH_DEFAULT);

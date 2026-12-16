@@ -135,8 +135,12 @@ public final class IpfsFetcherTest {
 			check(!Files.exists(root3.resolve(CID)) && !Files.exists(root3.resolve(".partial-" + CID)),
 					"nothing left after failure");
 			check(calls.stream().filter(c -> c.startsWith("gw")).count() == 1, "too large is not retried on the gateway");
-			check(throwsIO(() -> new IpfsFetcher(temp.resolve("ipfs4"), List.of(dead), "", 1 << 20).fetch(CID, null)),
-					"no node and no gateway fails");
+			String noGateway = ioMessage(() -> new IpfsFetcher(temp.resolve("ipfs4"), List.of(dead), "", 1 << 20).fetch(CID, null));
+			check(noGateway.contains("Start IPFS Desktop"), "no node and no gateway explains what to do: " + noGateway);
+			String refused = ioMessage(() -> new IpfsFetcher(temp.resolve("ipfs5"), List.of(dead), gwUri + "/refuse", 1 << 20)
+					.fetch(CID, null));
+			check(refused.contains("Start IPFS Desktop") && refused.contains("HTTP 404 from 127.0.0.1:"),
+					"refused gateway keeps the node hint: " + refused);
 		} finally {
 			node.stop(0);
 			gw.stop(0);
@@ -145,6 +149,15 @@ public final class IpfsFetcherTest {
 
 	private interface IoAction {
 		void run() throws IOException;
+	}
+
+	private static String ioMessage(IoAction a) {
+		try {
+			a.run();
+			return "";
+		} catch (IOException e) {
+			return e.getMessage();
+		}
 	}
 
 	private static boolean throwsIO(IoAction a) {
