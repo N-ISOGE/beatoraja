@@ -27,6 +27,7 @@ public final class SongDownloadServiceTest {
 		try {
 			bmsRoot = Files.createDirectories(temp.resolve("bms"));
 			manifestValidation();
+			unavailableMessagesWithoutService();
 			unsupportedProtocolDisables();
 			initializationLifecycle();
 			blockedPipeDoesNotBlockCaller();
@@ -88,6 +89,21 @@ public final class SongDownloadServiceTest {
 		}
 	}
 
+	/** ダウンローダーを使えないとき、理由と配布サイトを開くかどうかを示す */
+	private static void unavailableMessagesWithoutService() {
+		SongData withSite = new SongData();
+		withSite.setUrl("https://example.com/site");
+		String none = SongDownloadService.unavailableMessage("", null, withSite);
+		check(none.startsWith("No song downloader is selected") && none.endsWith("Opening the download site."), none);
+
+		String notFound = SongDownloadService.unavailableMessage("ipfs", null, new SongData());
+		check(notFound.contains("downloader/ipfs/" + DownloaderManifest.FILE_NAME)
+				&& notFound.endsWith("No download site is known for this chart."), notFound);
+
+		String startup = SongDownloadService.unavailableMessage("ipfs", null, null);
+		check(startup.contains("not found") && !startup.contains("download site"), startup);
+	}
+
 	private static void unsupportedProtocolDisables() throws Exception {
 		Path root = Files.createDirectories(temp.resolve("protocol"));
 		writeManifest(root.resolve("future"), "[2]", fakeCommand());
@@ -99,6 +115,8 @@ public final class SongDownloadServiceTest {
 			check(!service.isAvailable(), "unsupported protocol disables the downloader");
 			check(service.submit(request("ok", null)) == SongDownloadService.SubmitResult.UNAVAILABLE,
 					"disabled downloader rejects requests");
+			String disabled = SongDownloadService.unavailableMessage("future", service, null);
+			check(disabled.contains("disabled"), "disabled downloader is explained: " + disabled);
 		} finally {
 			service.close();
 		}
@@ -195,6 +213,12 @@ public final class SongDownloadServiceTest {
 			SongData song = new SongData();
 			song.setMd5(notFound.md5);
 			check("https://example.com/song".equals(service.getFallbackUrl(song)), "fallback URL is remembered");
+			check(SongDownloadService.unavailableMessage("fake", service, song).endsWith("Opening the download site."),
+					"the remembered fallback URL counts as a download site");
+			SongData noHash = new SongData();
+			noHash.setUrl("https://example.com/site");
+			String hashless = SongDownloadService.unavailableMessage("fake", service, noHash);
+			check(hashless.contains("no hash") && hashless.endsWith("Opening the download site."), hashless);
 
 			// 拒否: ハッシュ不一致
 			Path other = chart(bmsRoot.resolve("mismatch"), "b.bms");

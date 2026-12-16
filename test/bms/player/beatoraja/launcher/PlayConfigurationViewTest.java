@@ -231,21 +231,53 @@ public final class PlayConfigurationViewTest {
     }
 
     /** The downloader choice keeps a configured but missing downloader visible instead of silently dropping it. */
-    private static void verifyDownloaderSelection(PlayConfigurationView view, FXMLLoader loader, Locale locale) {
+    private static void verifyDownloaderSelection(PlayConfigurationView view, FXMLLoader loader, Locale locale)
+            throws ReflectiveOperationException {
+        // The fixture skips initialize(), which is where the view keeps its bundle.
+        var resources = PlayConfigurationView.class.getDeclaredField("resources");
+        resources.setAccessible(true);
+        resources.set(view, loader.getResources());
         @SuppressWarnings("unchecked")
         var downloader = (ComboBox<String>) loader.getNamespace().get("downloader");
-        if (downloader == null || ResourceBundle.getBundle("resources.UIResources", locale).getString("SONG_DOWNLOADER").isBlank())
+        var bundle = ResourceBundle.getBundle("resources.UIResources", locale);
+        if (downloader == null || bundle.getString("SONG_DOWNLOADER").isBlank())
             throw new AssertionError("Downloader selection missing: " + locale);
+        var open = (javafx.scene.control.Button) loader.getNamespace().get("openDownloaderFolder");
+        if (open == null || !open.getText().equals(bundle.getString("OPEN_DOWNLOADER_FOLDER"))
+                || downloader.getTooltip() == null
+                || !downloader.getTooltip().getText().equals(bundle.getString("SONG_DOWNLOADER_TOOLTIP"))
+                || !downloader.getTooltip().getText().contains("downloader/<id>/"))
+            throw new AssertionError("Downloader folder button and placement hint must be localized: " + locale);
         var config = new Config();
         config.setDownloader("missing-downloader");
         view.updateDownloaders(config);
         if (!downloader.getItems().get(0).isEmpty() || !"missing-downloader".equals(downloader.getValue())
-                || !downloader.getConverter().toString("missing-downloader").contains("not found")
-                || !downloader.getConverter().toString("").equals("-"))
+                || !downloader.getConverter().toString("missing-downloader")
+                        .equals("missing-downloader " + bundle.getString("SONG_DOWNLOADER_NOT_FOUND"))
+                || !downloader.getConverter().toString("").equals(bundle.getString("SONG_DOWNLOADER_NONE")))
             throw new AssertionError("Downloader selection did not keep the configured id: " + locale);
+        if (locale.equals(Locale.JAPAN) && !bundle.getString("SONG_DOWNLOADER_NONE").equals("使用しない"))
+            throw new AssertionError("Japanese downloader labels must not fall back to English");
         config.setDownloader("");
         view.updateDownloaders(config);
         if (!"".equals(downloader.getValue())) throw new AssertionError("Empty downloader must select none: " + locale);
+
+        var ipfsCid = (javafx.scene.control.TextField) loader.getNamespace().get("ipfsCid");
+        var ipfsGet = (javafx.scene.control.Button) loader.getNamespace().get("ipfsGet");
+        var ipfsStatus = (javafx.scene.control.Label) loader.getNamespace().get("ipfsStatus");
+        if (ipfsCid == null || ipfsGet == null || ipfsStatus == null || loader.getNamespace().get("ipfsGateway") == null
+                || !ipfsGet.getText().equals(bundle.getString("IPFS_GET"))
+                || !ipfsCid.getPromptText().equals(bundle.getString("IPFS_CID_PROMPT")))
+            throw new AssertionError("IPFS CID controls must be present and localized: " + locale);
+        ipfsCid.setText("not a cid");
+        view.getFromIpfs();
+        if (!ipfsStatus.getText().equals(bundle.getString("IPFS_INVALID_CID")) || ipfsGet.isDisabled())
+            throw new AssertionError("Invalid CID must be reported without downloading: " + locale);
+        if (locale.equals(Locale.JAPAN) && (!bundle.getString("IPFS_GET").equals("ダウンロード")
+                || !bundle.getString("IPFS_GATEWAY").equals("IPFSゲートウェイ（IPFS Desktopがないとき）")
+                || !bundle.getString("IPFS_DONE").equals("{0} に保存しました。楽曲データベースを更新します。")
+                || !bundle.getString("IPFS_FAILED").equals("ダウンロードに失敗しました: {0}")))
+            throw new AssertionError("Japanese IPFS labels must not fall back to English");
     }
 
     private static void verifyDiscordWebhookSettings(Locale locale) throws Exception {

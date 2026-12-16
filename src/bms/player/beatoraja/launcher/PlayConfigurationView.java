@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.net.URL;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -14,6 +15,7 @@ import bms.player.beatoraja.external.ScoreDataImporter;
 import bms.model.Mode;
 import bms.player.beatoraja.*;
 import bms.player.beatoraja.download.DownloaderManifest;
+import bms.player.beatoraja.download.IpfsFetcher;
 import bms.player.beatoraja.input.controller.ControllerBackend;
 import bms.player.beatoraja.play.JudgeAlgorithm;
 import bms.player.beatoraja.play.SecondaryScoringRule;
@@ -238,6 +240,16 @@ public class PlayConfigurationView implements Initializable {
 	private CheckBox enableIpfs;
 	@FXML
 	private ComboBox<String> downloader;
+	@FXML
+	private TextField ipfsCid;
+	@FXML
+	private Button ipfsGet;
+	@FXML
+	private TextField ipfsGateway;
+	@FXML
+	private Label ipfsStatus;
+	/** initialize で受け取る表示文言（Initializable には FXMLLoader が注入しない） */
+	private ResourceBundle resources;
 
 	@FXML
 	private VBox skin;
@@ -352,6 +364,7 @@ public class PlayConfigurationView implements Initializable {
 	}
 
 	public void initialize(URL arg0, ResourceBundle arg1) {
+		resources = arg1;
 		initSecondaryScoringRules(arg1);
 		controllerBackend.getItems().setAll(ControllerBackend.values());
 		final long t = System.currentTimeMillis();
@@ -454,9 +467,9 @@ public class PlayConfigurationView implements Initializable {
 			@Override
 			public String toString(String id) {
 				if (id == null || id.isEmpty()) {
-					return "-";
+					return resources.getString("SONG_DOWNLOADER_NONE");
 				}
-				return names.getOrDefault(id, id + " (not found)");
+				return names.getOrDefault(id, id + " " + resources.getString("SONG_DOWNLOADER_NOT_FOUND"));
 			}
 
 			@Override
@@ -466,6 +479,61 @@ public class PlayConfigurationView implements Initializable {
 		});
 		downloader.getItems().setAll(ids);
 		downloader.setValue(config.getDownloader());
+	}
+
+	/** downloader/ を（なければ作って）OS のファイルマネージャーで開く。ダウンローダーは downloader/&lt;id&gt;/ に置く */
+	@FXML
+	public void openDownloaderFolder() {
+		Path root = DownloaderManifest.DEFAULT_ROOT.toAbsolutePath();
+		try {
+			Files.createDirectories(root);
+		} catch (IOException e) {
+			Logger.getGlobal().warning("ダウンローダーフォルダを作成できません: " + root + " : " + e.getMessage());
+			return;
+		}
+		DesktopActions.openPath(root);
+	}
+
+	/** 入力された CID を ipfs/&lt;cid&gt;/ に取得し、ipfs/ を楽曲ルートに加えて楽曲データベースを更新する */
+	@FXML
+	public void getFromIpfs() {
+		String cid = IpfsFetcher.parseCid(ipfsCid.getText());
+		if (cid == null) {
+			ipfsStatus.setText(resources.getString("IPFS_INVALID_CID"));
+			return;
+		}
+		commit();
+		IpfsFetcher fetcher = IpfsFetcher.createDefault(config.getIpfsGateway());
+		ipfsGet.setDisable(true);
+		ipfsStatus.setText(cid);
+		AtomicLong shownMb = new AtomicLong(-1);
+		Thread thread = new Thread(() -> {
+			try {
+				IpfsFetcher.Result result = fetcher.fetch(cid, (source, bytes, total) -> {
+					long mb = bytes >> 20;
+					if (shownMb.getAndSet(mb) != mb) {
+						String text = java.text.MessageFormat.format(resources.getString("IPFS_PROGRESS"),
+								resources.getString(source.equals("local") ? "IPFS_SOURCE_LOCAL" : "IPFS_SOURCE_GATEWAY"),
+								mb, total < 0 ? "?" : String.valueOf(total >> 20));
+						Platform.runLater(() -> ipfsStatus.setText(text));
+					}
+				});
+				Platform.runLater(() -> {
+					ipfsGet.setDisable(false);
+					ipfsStatus.setText(java.text.MessageFormat.format(resources.getString("IPFS_DONE"), result.directory()));
+					resourceController.addSongRoot(IpfsFetcher.DEFAULT_ROOT.toAbsolutePath().toString());
+					loadBMSPath(result.directory().toString());
+				});
+			} catch (IOException e) {
+				Logger.getGlobal().log(Level.WARNING, "IPFS download failed: " + cid, e);
+				Platform.runLater(() -> {
+					ipfsGet.setDisable(false);
+					ipfsStatus.setText(java.text.MessageFormat.format(resources.getString("IPFS_FAILED"), e.getMessage()));
+				});
+			}
+		}, "ipfs download");
+		thread.setDaemon(true);
+		thread.start();
 	}
 
 	public void update(Config config) {
@@ -493,6 +561,7 @@ public class PlayConfigurationView implements Initializable {
 
 		enableIpfs.setSelected(config.isEnableIpfs());
 		updateDownloaders(config);
+		ipfsGateway.setText(config.getIpfsGateway());
 
 		if(players.getItems().contains(config.getPlayername())) {
 			players.setValue(config.getPlayername());
@@ -647,6 +716,7 @@ public class PlayConfigurationView implements Initializable {
 
 		config.setEnableIpfs(enableIpfs.isSelected());
 		config.setDownloader(downloader.getValue() != null ? downloader.getValue() : "");
+		config.setIpfsGateway(ipfsGateway.getText().trim());
 
 		config.setClipboardWhenScreenshot(clipboardScreenshot.isSelected());
 
