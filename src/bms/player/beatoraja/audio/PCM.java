@@ -179,6 +179,15 @@ public abstract class PCM<T> {
 		/** Largest WAV data chunk allocated up front from its declared length. */
 		static final int MAX_PREALLOCATED_WAV_BYTES = 64 * 1024 * 1024;
 
+		/**
+		 * Largest decoded PCM kept for one sound (about 50 minutes of 44.1 kHz 16-bit stereo).
+		 * Compressed input (silence in Ogg, MP3 or FLAC) can expand without bound.
+		 */
+		static final int MAX_DECODED_PCM_BYTES = 512 * 1024 * 1024;
+
+		/** Decoded byte limit for this loader; tests lower it. */
+		int decodedLimit = MAX_DECODED_PCM_BYTES;
+
 		ByteBuffer pcm;
 		int channels = 0;
 		int sampleRate = 0;
@@ -213,6 +222,34 @@ public abstract class PCM<T> {
 			try (InputStream input = resource.openStream()) {
 				loadPCM(input, resource.displayPath(), detected);
 			}
+		}
+
+		/**
+		 * Output for decoded samples. The first allocation trusts the expected size only up to
+		 * MAX_PREALLOCATED_WAV_BYTES; writing past decodedLimit fails instead of exhausting memory.
+		 */
+		OptimizedByteArrayOutputStream decodedOutput(long expected) {
+			final int limit = decodedLimit;
+			final int initial = (int) Math.min(limit, Math.max(4096, Math.min(expected, MAX_PREALLOCATED_WAV_BYTES)));
+			return new OptimizedByteArrayOutputStream(initial) {
+				@Override
+				public synchronized void write(int b) {
+					ensure(1);
+					super.write(b);
+				}
+
+				@Override
+				public synchronized void write(byte[] b, int off, int len) {
+					ensure(len);
+					super.write(b, off, len);
+				}
+
+				private void ensure(int more) {
+					if ((long) count + more > limit) {
+						throw new UncheckedIOException(new IOException("decoded PCM exceeds " + limit + " bytes"));
+					}
+				}
+			};
 		}
 
 		/** Audio extension implied by the first bytes, or null when no supported container matches. */
@@ -265,14 +302,13 @@ public abstract class PCM<T> {
 							// A declared data length is only a hint: truncated files end early and
 							// streaming writers leave 0 or 0xFFFFFFFF. Never pre-allocate more than the cap.
 							final int declared = input.dataRemaining;
-							if(bitsPerSample == 16 && declared > 0 && declared <= MAX_PREALLOCATED_WAV_BYTES) {
+							if(bitsPerSample == 16 && declared > 0 && declared <= Math.min(MAX_PREALLOCATED_WAV_BYTES, decodedLimit)) {
 								pcm = getDirectByteBuffer(declared);
 								StreamUtils.copyStream(input, pcm);
 								// WavInputStream counts down what it delivered; a short file stops early.
 								pcm.limit(declared - input.dataRemaining);
 							} else {
-								OptimizedByteArrayOutputStream output = new OptimizedByteArrayOutputStream(
-										declared > 0 && declared <= MAX_PREALLOCATED_WAV_BYTES ? declared : 65536);
+								OptimizedByteArrayOutputStream output = decodedOutput(declared > 0 ? declared : 65536);
 								StreamUtils.copyStream(input, output);
 								if (bitsPerSample == 16) {
 									pcm = getDirectByteBuffer(output.size()).put(output.getBuffer(), 0, output.size());
@@ -287,7 +323,7 @@ public abstract class PCM<T> {
 							try {
 								Bitstream bitstream = new Bitstream(new ByteArrayInputStream(StreamUtils.copyStreamToByteArray(
 										input, Math.min(input.dataRemaining, MAX_PREALLOCATED_WAV_BYTES))));
-								ByteArrayOutputStream output = new ByteArrayOutputStream(4096);
+								OptimizedByteArrayOutputStream output = decodedOutput(4096);
 								MP3Decoder decoder = new MP3Decoder();
 								OutputBuffer outputBuffer = null;
 								while (true) {
@@ -329,7 +365,7 @@ public abstract class PCM<T> {
 					// final long time = System.nanoTime();
 					// OptimizedByteArrayOutputStream output = new
 					// OptimizedByteArrayOutputStream(4096);
-					OptimizedByteArrayOutputStream output = new OptimizedByteArrayOutputStream(input.getLength() * 16);
+					OptimizedByteArrayOutputStream output = decodedOutput((long) input.getLength() * 16);
 					byte[] buff = new byte[4096];
 					while (!input.atEnd()) {
 						int length = input.read(buff);
@@ -350,7 +386,7 @@ public abstract class PCM<T> {
 				// mp3
 				try {
 					Bitstream bitstream = new Bitstream(new BufferedInputStream(source));
-					ByteArrayOutputStream output = new ByteArrayOutputStream(4096);
+					OptimizedByteArrayOutputStream output = decodedOutput(4096);
 					MP3Decoder decoder = new MP3Decoder();
 					OutputBuffer outputBuffer = null;
 					while (true) {
@@ -390,7 +426,8 @@ public abstract class PCM<T> {
 					sampleRate = info.getSampleRate();
 					bitsPerSample = info.getBitsPerSample();
 					
-					OptimizedByteArrayOutputStream output = new OptimizedByteArrayOutputStream((int)info.getTotalSamples() * 16);
+					// getTotalSamples() comes from the file header; decodedOutput() bounds it.
+					OptimizedByteArrayOutputStream output = decodedOutput(info.getTotalSamples() * 16);
 					input.addPCMProcessor(new FlacProcessor(output));
 					
 					input.decodeFrames();
