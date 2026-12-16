@@ -31,6 +31,9 @@ public class JsonSkinSerializer {
 	private Path previewRoot;
 	private Path includeRoot;
 	private static final int MAX_INCLUDE_DEPTH = 16;
+	/** Total includes per load, so repeated (diamond) includes stay bounded. */
+	private static final int MAX_INCLUDES = 1024;
+	private int includeCount;
 
 	public JsonSkinSerializer(SkinLuaAccessor lua, Function<String, File> pathGetter) {
 		this(lua, pathGetter, null);
@@ -48,6 +51,7 @@ public class JsonSkinSerializer {
 		includeRoot = entry.getParent();
 		includes.clear();
 		includes.add(entry);
+		includeCount = 0;
 		registerSerializers(json, enabledOptions, path);
 	}
 
@@ -254,7 +258,7 @@ public class JsonSkinSerializer {
 			} else {
 				path = SkinPathPolicy.requireInside(includeRoot, normalizedChild, true);
 			}
-			if (includes.size() > MAX_INCLUDE_DEPTH || !includes.add(path)) return null;
+			if (includes.size() > MAX_INCLUDE_DEPTH || ++includeCount > MAX_INCLUDES || !includes.add(path)) return null;
 			try (var reader = SkinTextReader.open(path)) {
 				Json child = new Json();
 				child.setIgnoreUnknownFields(true);
