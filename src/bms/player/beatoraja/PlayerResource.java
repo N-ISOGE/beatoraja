@@ -15,6 +15,7 @@ import bms.player.beatoraja.ir.RankingData;
 import bms.player.beatoraja.play.BMSPlayerRule;
 import bms.player.beatoraja.play.AbstractGrooveGauge;
 import bms.player.beatoraja.play.bga.BGAProcessor;
+import bms.player.beatoraja.song.ExtendedBMSDecoder;
 import bms.player.beatoraja.song.ResourceCheckTask;
 import bms.player.beatoraja.song.SongData;
 import bms.player.beatoraja.song.SongDatabaseAccessor;
@@ -289,7 +290,7 @@ public final class PlayerResource {
 
 	private BMSModel loadBMSModel(ChartInformation info, boolean forPlay) {
 		if (forPlay) chartRuleParameters = null;
-		ChartDecoder decoder = info.source != null ? ChartDecoder.getDecoder(info.source) : ChartDecoder.getDecoder(info.path);
+		ChartDecoder decoder = ExtendedBMSDecoder.getDecoder(info);
 		if(decoder == null) {
 			return null;
 		}
