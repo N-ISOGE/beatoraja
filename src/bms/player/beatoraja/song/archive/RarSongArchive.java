@@ -143,7 +143,7 @@ public final class RarSongArchive extends SongArchive {
 				requireActive(active);
 				Path target = extractionTarget(root, name, "RAR entry");
 				Files.createDirectories(target.getParent());
-				try (OutputStream output = new LimitedOutputStream(Files.newOutputStream(target), extractedSize,
+				try (OutputStream output = new LimitedOutputStream(newExtractedFile(target, "RAR entry", name), extractedSize,
 						maxSize, "RAR is too large after extraction: " + archive, active)) {
 					rar.extractFile(header, output);
 				}

@@ -276,7 +276,7 @@ public final class ZipSongArchive extends SongArchive {
 		requireActive(active);
 		Path target = extractionTarget(root, entryName, "ZIP entry");
 		Files.createDirectories(target.getParent());
-		try (input; OutputStream output = Files.newOutputStream(target)) {
+		try (input; OutputStream output = newExtractedFile(target, "ZIP entry", entryName)) {
 			int read;
 			while ((read = input.read(buffer)) >= 0) {
 				requireActive(active);

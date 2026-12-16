@@ -146,8 +146,9 @@ public final class SongArchives {
 		}
 		String archiveBaseName = archiveBaseName(normalizedArchive);
 		String targetName = contents.rootDirectory() != null ? contents.rootDirectory() : archiveBaseName;
-		Path target = parent.resolve(targetName);
-		if (Files.exists(target)) {
+		// The root name comes from the archive; "C:" would otherwise resolve to another drive.
+		Path target = SongArchive.extractionTarget(parent, targetName, "song archive root");
+		if (target.equals(parent) || Files.exists(target)) {
 			throw new IOException("Song archive destination already exists: " + target);
 		}
 
