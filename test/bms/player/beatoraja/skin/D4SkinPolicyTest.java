@@ -16,7 +16,8 @@ public final class D4SkinPolicyTest {
         check(SkinTextReader.decode("\u65e5\u672c".getBytes(Charset.forName("windows-31j"))).equals("\u65e5\u672c"));
         check(SkinTextReader.decode("\ubc1d".getBytes(Charset.forName("x-windows-949"))).equals("\ubc1d"));
 
-        Path root = Files.createTempDirectory("d4-skin-policy");
+        // Skin paths are saved relative to the working directory, so keep the fixture on the same drive.
+        Path root = Files.createTempDirectory(Path.of("").toAbsolutePath(), "d4-skin-policy");
         Path entry = root.resolve("main.json");
         Path image = root.resolve("Bg-final.PnG");
         Path unrelated = root.resolve("icon.png");
