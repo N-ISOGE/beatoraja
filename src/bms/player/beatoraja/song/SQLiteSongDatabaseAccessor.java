@@ -16,6 +16,7 @@ import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.*;
+import java.text.Normalizer;
 import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ForkJoinPool;
@@ -771,11 +772,24 @@ public class SQLiteSongDatabaseAccessor extends SQLiteDatabaseAccessor implement
 		return anyNullMode;
 	}
 
+	private static String escapeLike(String value) {
+		return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+	}
+
 	public SongData[] getSongDatasByText(String text) {
+		if (text == null) {
+			return SongData.EMPTY;
+		}
+		// 検索文字列の % _ \ は文字として扱う。保存値は正規化せず、検索語の入力形・NFC・NFDの各形で照合する。
+		// '%', '_' and '\' are literal. Stored values are not normalized; the search text is matched in its
+		// given, NFC and NFD forms, so the query stays inside SQLite.
+		Set<String> forms = new LinkedHashSet<>(List.of(text, Normalizer.normalize(text, Normalizer.Form.NFC),
+				Normalizer.normalize(text, Normalizer.Form.NFD)));
+		String columns = "rtrim(coalesce(title, '')||' '||coalesce(subtitle, '')||' '||coalesce(artist, '')||' '||coalesce(subartist, '')||' '||coalesce(genre, ''))";
+		String where = String.join(" OR ", Collections.nCopies(forms.size(), columns + " LIKE ? ESCAPE '\\'"));
+		Object[] params = forms.stream().map(form -> "%" + escapeLike(form) + "%").toArray();
 		try {
-			List<SongData> m = qr.query(
-					"SELECT * FROM song WHERE rtrim(title||' '||subtitle||' '||artist||' '||subartist||' '||genre) LIKE ?"
-							+ " GROUP BY sha256",songhandler, "%" + text + "%");
+			List<SongData> m = qr.query("SELECT * FROM song WHERE " + where + " GROUP BY sha256", songhandler, params);
 			return toSongDataArray(m);
 		} catch (Exception e) {
 			bms.player.beatoraja.input.text.TextInputDiagnostics.failure("search-db-failure", 0, e);
@@ -1272,9 +1286,6 @@ public class SQLiteSongDatabaseAccessor extends SQLiteDatabaseAccessor implement
 			});
 		}
 
-		private String escapeLike(String value) {
-			return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-		}
 
 		private BMSFolder createArchiveFolder(Path archive, String[] bmsroot, long lastModifiedTime, String rootDirectory) {
 			return new BMSFolder(SongArchives.virtualRoot(archive, rootDirectory), bmsroot, lastModifiedTime,
@@ -1406,8 +1417,9 @@ public class SQLiteSongDatabaseAccessor extends SQLiteDatabaseAccessor implement
 				}
 				folders.parallelStream().filter(Objects::nonNull).forEach(folder -> {
 					try {
-						qr.update(property.conn, "DELETE FROM folder WHERE path LIKE ?", folder.getPath() + "%");
-						qr.update(property.conn, "DELETE FROM song WHERE path LIKE ?", folder.getPath() + "%");
+						String pathPrefix = escapeLike(folder.getPath()) + "%";
+						qr.update(property.conn, "DELETE FROM folder WHERE path LIKE ? ESCAPE '\\'", pathPrefix);
+						qr.update(property.conn, "DELETE FROM song WHERE path LIKE ? ESCAPE '\\'", pathPrefix);
 					} catch (SQLException e) {
 						Logger.getGlobal().severe("ディレクトリ内に存在しないフォルダレコード削除の例外:" + e.getMessage());
 					}
@@ -1642,8 +1654,8 @@ public class SQLiteSongDatabaseAccessor extends SQLiteDatabaseAccessor implement
 			StringBuilder sql = new StringBuilder();
 			Object[] params = new Object[roots.length];
 			for (int index = 0; index < roots.length; index++) {
-				sql.append("path NOT LIKE ?");
-				params[index] = roots[index] + "%";
+				sql.append("path NOT LIKE ? ESCAPE '\\'");
+				params[index] = escapeLike(roots[index]) + "%";
 				if (index < roots.length - 1) {
 					sql.append(" AND ");
 				}
