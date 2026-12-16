@@ -22,6 +22,7 @@ import bms.player.beatoraja.stream.command.StreamRequestCommand;
 public class StreamController {
     private static final String DEFAULT_PIPE_PATH = "\\\\.\\pipe\\beatoraja";
     static final int MAX_LINE_BYTES = 64 * 1024;
+    static final int MAX_LOG_CHARS = 128;
 
     @FunctionalInterface
     private interface PipeOpener {
@@ -107,7 +108,7 @@ public class StreamController {
                 if (line == null) {
                     break;
                 }
-                Logger.getGlobal().info("受信:" + line);
+                Logger.getGlobal().info("受信:" + logPreview(line));
                 execute(line);
             }
         } catch (IOException | RuntimeException e) {
@@ -182,6 +183,24 @@ public class StreamController {
                 command.run(line.substring(prefix.length()));
             }
         }
+    }
+
+    /** Pipe text is untrusted: keep the XML log well-formed and short. */
+    static String logPreview(String line) {
+        int limit = Math.min(line.length(), MAX_LOG_CHARS);
+        StringBuilder out = new StringBuilder(limit + 16);
+        for (int i = 0; i < limit; i++) {
+            char c = line.charAt(i);
+            boolean pairedSurrogate = Character.isHighSurrogate(c) ? i + 1 < limit && Character.isLowSurrogate(line.charAt(i + 1))
+                    : Character.isLowSurrogate(c) && i > 0 && Character.isHighSurrogate(line.charAt(i - 1));
+            boolean unsafe = Character.isISOControl(c) || c == '￾' || c == '￿'
+                    || (Character.isSurrogate(c) && !pairedSurrogate);
+            out.append(unsafe ? '?' : c);
+        }
+        if (line.length() > limit) {
+            out.append("...(").append(line.length()).append(" chars)");
+        }
+        return out.toString();
     }
 
     static String readLineBounded(InputStream in, int maxBytes) throws IOException {

@@ -281,6 +281,7 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.external.obs.ObsControllerTest",
     "bms.player.beatoraja.external.obs.ObsWebSocketTest",
     "bms.player.beatoraja.external.obs.ObsConfigCompatibilityTest",
+    "bms.player.beatoraja.stream.StreamControllerTest",
     "bms.player.beatoraja.BmsRootConfigTest",
     "bms.player.beatoraja.LocalTableFileTest",
     "bms.player.beatoraja.play.ControlInputProcessorTest",
