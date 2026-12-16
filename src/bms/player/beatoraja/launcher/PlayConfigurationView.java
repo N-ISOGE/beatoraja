@@ -238,6 +238,9 @@ public class PlayConfigurationView implements Initializable {
 	private CheckBox enableIpfs;
 	@FXML
 	private ComboBox<String> downloader;
+	/** FXMLLoader が注入する表示文言 */
+	@FXML
+	private ResourceBundle resources;
 
 	@FXML
 	private VBox skin;
@@ -454,9 +457,9 @@ public class PlayConfigurationView implements Initializable {
 			@Override
 			public String toString(String id) {
 				if (id == null || id.isEmpty()) {
-					return "-";
+					return resources.getString("SONG_DOWNLOADER_NONE");
 				}
-				return names.getOrDefault(id, id + " (not found)");
+				return names.getOrDefault(id, id + " " + resources.getString("SONG_DOWNLOADER_NOT_FOUND"));
 			}
 
 			@Override
@@ -466,6 +469,19 @@ public class PlayConfigurationView implements Initializable {
 		});
 		downloader.getItems().setAll(ids);
 		downloader.setValue(config.getDownloader());
+	}
+
+	/** downloader/ を（なければ作って）OS のファイルマネージャーで開く。ダウンローダーは downloader/&lt;id&gt;/ に置く */
+	@FXML
+	public void openDownloaderFolder() {
+		Path root = DownloaderManifest.DEFAULT_ROOT.toAbsolutePath();
+		try {
+			Files.createDirectories(root);
+		} catch (IOException e) {
+			Logger.getGlobal().warning("ダウンローダーフォルダを作成できません: " + root + " : " + e.getMessage());
+			return;
+		}
+		DesktopActions.openPath(root);
 	}
 
 	public void update(Config config) {
