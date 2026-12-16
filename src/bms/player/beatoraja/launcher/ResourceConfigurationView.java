@@ -427,6 +427,16 @@ public class ResourceConfigurationView implements Initializable {
 		}
 	}
 
+	/** 楽曲ルートに path がなければ加える（既にその親が登録されていれば加えない） */
+	void addSongRoot(String path) {
+		for (String root : bmsroot.getItems()) {
+			if (root.equals(path) || path.startsWith(root + File.separatorChar)) {
+				return;
+			}
+		}
+		bmsroot.getItems().add(path);
+	}
+
     @FXML
 	public void removeSongPath() {
 		bmsroot.getItems().removeAll(bmsroot.getSelectionModel().getSelectedItems());

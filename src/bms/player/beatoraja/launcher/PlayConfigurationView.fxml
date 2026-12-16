@@ -485,6 +485,27 @@
                            </Button>
                         </children>
                      </HBox>
+                    <HBox prefWidth="300.0">
+                        <children>
+                           <Label prefHeight="25.0" prefWidth="160.0" text="%IPFS_GET_LABEL" />
+                           <TextField fx:id="ipfsCid" prefHeight="25.0" prefWidth="260.0" promptText="%IPFS_CID_PROMPT" />
+                           <Button fx:id="ipfsGet" mnemonicParsing="false" onAction="#getFromIpfs" prefHeight="25.0" text="%IPFS_GET">
+                              <HBox.margin>
+                                 <Insets left="5.0" />
+                              </HBox.margin>
+                           </Button>
+                        </children>
+                     </HBox>
+                    <HBox prefWidth="300.0">
+                        <VBox.margin>
+                            <Insets top="5.0" />
+                        </VBox.margin>
+                        <children>
+                           <Label prefHeight="25.0" prefWidth="160.0" text="%IPFS_GATEWAY" />
+                           <TextField fx:id="ipfsGateway" prefHeight="25.0" prefWidth="260.0" />
+                        </children>
+                     </HBox>
+                    <Label fx:id="ipfsStatus" wrapText="true" />
                 </VBox>
             </AnchorPane>
         </Tab>
