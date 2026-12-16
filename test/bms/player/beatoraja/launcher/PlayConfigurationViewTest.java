@@ -231,7 +231,12 @@ public final class PlayConfigurationViewTest {
     }
 
     /** The downloader choice keeps a configured but missing downloader visible instead of silently dropping it. */
-    private static void verifyDownloaderSelection(PlayConfigurationView view, FXMLLoader loader, Locale locale) {
+    private static void verifyDownloaderSelection(PlayConfigurationView view, FXMLLoader loader, Locale locale)
+            throws ReflectiveOperationException {
+        // The fixture skips initialize(), which is where the view keeps its bundle.
+        var resources = PlayConfigurationView.class.getDeclaredField("resources");
+        resources.setAccessible(true);
+        resources.set(view, loader.getResources());
         @SuppressWarnings("unchecked")
         var downloader = (ComboBox<String>) loader.getNamespace().get("downloader");
         var bundle = ResourceBundle.getBundle("resources.UIResources", locale);

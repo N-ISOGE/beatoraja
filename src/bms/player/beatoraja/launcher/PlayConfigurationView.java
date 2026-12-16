@@ -238,8 +238,7 @@ public class PlayConfigurationView implements Initializable {
 	private CheckBox enableIpfs;
 	@FXML
 	private ComboBox<String> downloader;
-	/** FXMLLoader が注入する表示文言 */
-	@FXML
+	/** initialize で受け取る表示文言（Initializable には FXMLLoader が注入しない） */
 	private ResourceBundle resources;
 
 	@FXML
@@ -355,6 +354,7 @@ public class PlayConfigurationView implements Initializable {
 	}
 
 	public void initialize(URL arg0, ResourceBundle arg1) {
+		resources = arg1;
 		initSecondaryScoringRules(arg1);
 		controllerBackend.getItems().setAll(ControllerBackend.values());
 		final long t = System.currentTimeMillis();
