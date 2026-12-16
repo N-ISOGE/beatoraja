@@ -107,6 +107,24 @@ public final class SkinPathPolicy {
                 if (size > 0) remaining -= size;
                 return size;
             }
+
+            @Override
+            public int read(byte[] buffer) throws IOException {
+                return read(buffer, 0, buffer.length);
+            }
+
+            @Override
+            public long skip(long count) throws IOException {
+                // Skip by reading so skipped bytes count against the limit.
+                byte[] buffer = new byte[(int) Math.min(Math.max(count, 0), 8192)];
+                long total = 0;
+                while (total < count) {
+                    int size = read(buffer, 0, (int) Math.min(buffer.length, count - total));
+                    if (size <= 0) break;
+                    total += size;
+                }
+                return total;
+            }
         };
     }
 }

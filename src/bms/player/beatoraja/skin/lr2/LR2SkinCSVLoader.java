@@ -765,6 +765,9 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 	SkinText text = null;
 	private final Set<Path> activeIncludes = new HashSet<>();
 	private static final int MAX_INCLUDE_DEPTH = 16;
+	/** Total includes per load, so repeated (diamond) includes stay bounded. */
+	private static final int MAX_INCLUDES = 1024;
+	private int includeCount;
 	SkinImage PMcharaPart = null;
 
 	SkinGauge gauger = null;
@@ -783,7 +786,7 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 			Path root = Path.of(skinpath);
 			boolean allowLinks = bms.player.beatoraja.skin.SkinLoader.previewSkinRoot() == null;
 			Path include = SkinPathPolicy.requireInside(root, getPath(skinpath, name, filemap).toPath(), allowLinks);
-			if (activeIncludes.size() > MAX_INCLUDE_DEPTH || !activeIncludes.add(include)) return;
+			if (activeIncludes.size() > MAX_INCLUDE_DEPTH || ++includeCount > MAX_INCLUDES || !activeIncludes.add(include)) return;
 			try (var reader = SkinTextReader.open(include)) {
 				skip = false;
 				ifs = false;
@@ -804,6 +807,7 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 
 		activeIncludes.clear();
 		activeIncludes.add(f.toAbsolutePath().normalize());
+		includeCount = 0;
 		try (var reader = SkinTextReader.open(f)) {
 			String line;
 			while ((line = reader.readLine()) != null) {
