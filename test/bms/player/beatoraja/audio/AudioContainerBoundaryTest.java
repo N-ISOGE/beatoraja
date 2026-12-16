@@ -30,6 +30,7 @@ public final class AudioContainerBoundaryTest {
         signatures();
         wavHeaders();
         disguisedContainer();
+        decodedSizeLimit();
         System.out.println("AudioContainerBoundaryTest passed");
     }
 
@@ -97,6 +98,34 @@ public final class AudioContainerBoundaryTest {
         PCM<?> pcm = PCM.load(directory.resolve("hit.ogg"), null);
         check(pcm != null && pcm.channels == 1 && pcm.sampleRate == 44100, "WAV named .ogg must load by signature");
         check(PCM.load(directory.resolve("noise.ogg"), null) == null, "Unknown content must still fail cleanly");
+    }
+
+    /** Header sizes only seed the first allocation, and decoded output stops at the loader limit. */
+    private static void decodedSizeLimit() throws IOException {
+        PCM.PCMLoader loader = new PCM.PCMLoader(null);
+        loader.decodedLimit = 16;
+        var output = loader.decodedOutput(Long.MAX_VALUE);
+        check(output.getBuffer().length <= 16, "A huge header size must not be allocated: " + output.getBuffer().length);
+        check(loader.decodedOutput(-5).getBuffer().length > 0, "A negative header size must still allocate");
+        output.write(new byte[16], 0, 16);
+        try {
+            output.write(0);
+            throw new AssertionError("Writing past the decoded limit must fail");
+        } catch (java.io.UncheckedIOException expected) {
+        }
+
+        byte[] data = new byte[64];
+        Arrays.fill(data, (byte) 0x40);
+        loader = new PCM.PCMLoader(null);
+        loader.decodedLimit = 32;
+        try {
+            loader.loadPCM(new ByteArrayInputStream(wav(1, 1, 44100, 8, new byte[0], -1, data)), "case.wav");
+            throw new AssertionError("8-bit WAV larger than the decoded limit must be rejected");
+        } catch (IOException expected) {
+        }
+        loader.decodedLimit = 64;
+        loader.loadPCM(new ByteArrayInputStream(wav(1, 1, 44100, 8, new byte[0], -1, data)), "case.wav");
+        check(loader.pcm.limit() == 64, "8-bit WAV at the decoded limit must load: " + loader.pcm.limit());
     }
 
     private static void expectSamples(byte[] wav, int bytes, String label) throws IOException {
