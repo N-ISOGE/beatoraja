@@ -354,6 +354,10 @@ public class SkinConfiguration extends MainState {
 				}
 			}
 			List<String> items = new ArrayList<>(SkinCustomization.fileChoices(file));
+			if (items.isEmpty()) {
+				// Keep the saved choice when the folder is missing or unreadable.
+				continue;
+			}
 			items.add("Random");
 			String selection = null;
 			for(SkinConfig.FilePath f : config.getProperties().getFile()) {
@@ -581,8 +585,9 @@ public class SkinConfiguration extends MainState {
 			legacySandbox = new PreviewSandbox();
 			final Skin loaded = withPreviewOffsets(createPreviewOffsets(offsets),
 					() -> SkinLoader.loadConfigurationPreview(this, type, previewConfig, restrictEffects));
-			if (loaded != null) withPreviewOffsets(loaded, () -> loaded.prepare(this));
+			// Assign before prepare so the catch block disposes a skin whose prepare fails.
 			preview = loaded;
+			if (loaded != null) withPreviewOffsets(loaded, () -> loaded.prepare(this));
 		} catch (Throwable e) {
 			if (preview != null) preview.dispose();
 			preview = null;
