@@ -16,6 +16,7 @@ import java.util.logging.Logger;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
@@ -212,7 +213,7 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 			if (lower.endsWith(".webp") || isWebpSignature(bytes)) {
 				return loadWebpWithFFmpeg(bytes, resource.displayPath());
 			}
-			BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+			BufferedImage image = readImage(bytes);
 			return image != null ? new PixmapResource(toPixmap(image)) : null;
 		} catch (Throwable e) {
 			Logger.getGlobal().warning("BGAファイル読み込み失敗。" + resource.displayPath() + " : " + e.getMessage());
@@ -237,6 +238,12 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 		boolean isJpeg = lower.endsWith(".jpg") || lower.endsWith(".jpeg") || isJpegSignature(header);
 		boolean isWebp = lower.endsWith(".webp") || isWebpSignature(header);
 
+		int[] declared = probeSizeQuietly(f);
+		if (declared != null && !isWithinPixelBudget(declared[0], declared[1])) {
+			Logger.getGlobal().warning("BGA画像サイズが上限を超えています : " + path
+					+ " size=" + declared[0] + "x" + declared[1]);
+			return null;
+		}
 		if (!isJpeg && !isWebp) {
 			try {
 				if(lower.endsWith(".cim")) {
@@ -257,7 +264,7 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 				if (isWebp) {
 					resource = loadWebpWithFFmpeg(path);
 					if (resource == null) {
-						BufferedImage bi = hasImageReader("webp") ? ImageIO.read(f) : null;
+						BufferedImage bi = hasImageReader("webp") ? readImage(f) : null;
 						if (bi != null) {
 							tex = toPixmap(bi);
 						} else {
@@ -265,7 +272,7 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 						}
 					}
 				} else {
-					BufferedImage bi = ImageIO.read(f);
+					BufferedImage bi = readImage(f);
 					if (bi != null) {
 						tex = toPixmap(bi);
 					}
@@ -289,6 +296,60 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 	static final long MAX_IMAGE_PIXELS = 64L * 1024L * 1024L;
 
 	private static final int HEADER_BYTES = 12;
+
+	/** True when a decoded image of this size fits the pixel budget. */
+	static boolean isWithinPixelBudget(int width, int height) {
+		return width > 0 && height > 0 && (long) width * (long) height <= MAX_IMAGE_PIXELS;
+	}
+
+	/**
+	 * Width and height declared in the header, or null when ImageIO has no reader for it.
+	 * Only the header is parsed, so a small file declaring a huge canvas is caught before decoding.
+	 */
+	static int[] probeSize(Object input) throws IOException {
+		try (ImageInputStream stream = ImageIO.createImageInputStream(input)) {
+			if (stream == null) {
+				return null;
+			}
+			Iterator<ImageReader> readers = ImageIO.getImageReaders(stream);
+			if (!readers.hasNext()) {
+				return null;
+			}
+			ImageReader reader = readers.next();
+			try {
+				reader.setInput(stream, true, true);
+				return new int[] { reader.getWidth(0), reader.getHeight(0) };
+			} finally {
+				reader.dispose();
+			}
+		}
+	}
+
+	/** probeSize, or null when the header cannot be parsed; the decoder then reports the failure. */
+	private static int[] probeSizeQuietly(File file) {
+		try {
+			return probeSize(file);
+		} catch (IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** ImageIO.read that rejects images over the pixel budget before decoding their pixels. */
+	static BufferedImage readImage(File file) throws IOException {
+		checkPixelBudget(probeSize(file));
+		return ImageIO.read(file);
+	}
+
+	static BufferedImage readImage(byte[] bytes) throws IOException {
+		checkPixelBudget(probeSize(new ByteArrayInputStream(bytes)));
+		return ImageIO.read(new ByteArrayInputStream(bytes));
+	}
+
+	private static void checkPixelBudget(int[] size) throws IOException {
+		if (size != null && !isWithinPixelBudget(size[0], size[1])) {
+			throw new IOException("Image size " + size[0] + "x" + size[1] + " exceeds " + MAX_IMAGE_PIXELS + " pixels");
+		}
+	}
 
 	static boolean isJpegSignature(byte[] header) {
 		return header.length >= 3 && (header[0] & 0xff) == 0xff && (header[1] & 0xff) == 0xd8
