@@ -234,15 +234,25 @@ public final class PlayConfigurationViewTest {
     private static void verifyDownloaderSelection(PlayConfigurationView view, FXMLLoader loader, Locale locale) {
         @SuppressWarnings("unchecked")
         var downloader = (ComboBox<String>) loader.getNamespace().get("downloader");
-        if (downloader == null || ResourceBundle.getBundle("resources.UIResources", locale).getString("SONG_DOWNLOADER").isBlank())
+        var bundle = ResourceBundle.getBundle("resources.UIResources", locale);
+        if (downloader == null || bundle.getString("SONG_DOWNLOADER").isBlank())
             throw new AssertionError("Downloader selection missing: " + locale);
+        var open = (javafx.scene.control.Button) loader.getNamespace().get("openDownloaderFolder");
+        if (open == null || !open.getText().equals(bundle.getString("OPEN_DOWNLOADER_FOLDER"))
+                || downloader.getTooltip() == null
+                || !downloader.getTooltip().getText().equals(bundle.getString("SONG_DOWNLOADER_TOOLTIP"))
+                || !downloader.getTooltip().getText().contains("downloader/<id>/"))
+            throw new AssertionError("Downloader folder button and placement hint must be localized: " + locale);
         var config = new Config();
         config.setDownloader("missing-downloader");
         view.updateDownloaders(config);
         if (!downloader.getItems().get(0).isEmpty() || !"missing-downloader".equals(downloader.getValue())
-                || !downloader.getConverter().toString("missing-downloader").contains("not found")
-                || !downloader.getConverter().toString("").equals("-"))
+                || !downloader.getConverter().toString("missing-downloader")
+                        .equals("missing-downloader " + bundle.getString("SONG_DOWNLOADER_NOT_FOUND"))
+                || !downloader.getConverter().toString("").equals(bundle.getString("SONG_DOWNLOADER_NONE")))
             throw new AssertionError("Downloader selection did not keep the configured id: " + locale);
+        if (locale.equals(Locale.JAPAN) && !bundle.getString("SONG_DOWNLOADER_NONE").equals("使用しない"))
+            throw new AssertionError("Japanese downloader labels must not fall back to English");
         config.setDownloader("");
         view.updateDownloaders(config);
         if (!"".equals(downloader.getValue())) throw new AssertionError("Empty downloader must select none: " + locale);
