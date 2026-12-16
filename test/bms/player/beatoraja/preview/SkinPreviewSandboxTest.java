@@ -53,6 +53,7 @@ public final class SkinPreviewSandboxTest {
 		guardScopesNestAndCount();
 		sideEffectsAreBlocked();
 		luaIoWritesStayInMemory();
+		luaPreviewOutputIsBounded();
 		luaMainStateWritesAreBlocked();
 		demoDecideLoopsFromZero();
 		fixturesAreDeterministic();
@@ -169,6 +170,27 @@ public final class SkinPreviewSandboxTest {
 			// 外へのアクセス制限はプレビュー中も同じ
 			PreviewGuard.run(new PreviewSandbox(), () -> lua.exec("assert(io.open('../outside.txt','w')==nil)"));
 			check(!Files.exists(root.getParent().resolve("outside.txt")), "sandbox boundary kept");
+		} finally {
+			delete(root);
+		}
+	}
+
+	/** プレビュー中の仮想ファイルは 1 ファイル 8MB・合計 32MB まで。超える書き込みは失敗し、ディスクにも書かない */
+	private static void luaPreviewOutputIsBounded() throws Exception {
+		final Path root = Files.createTempDirectory("preview-lua-cap");
+		try {
+			final SkinLuaAccessor lua = new SkinLuaAccessor(false);
+			lua.setDirectory(root);
+			final PreviewSandbox sandbox = new PreviewSandbox();
+			PreviewGuard.run(sandbox, () -> lua.exec(
+					"local s=string.rep('x', 4*1024*1024); "
+					+ "local f=assert(io.open('a.bin','w')); assert(f:write(s)); assert(f:write(s)); assert(f:write('y')==nil); f:close(); "
+					+ "local n=0; for i=1,8 do local g=assert(io.open('f'..i..'.bin','w')); if g:write(s) then n=n+1 end; g:close() end; "
+					+ "assert(n==6, 'files written: '..n)"));
+			eq(sandbox.readFile(root.resolve("a.bin")).length, 8 * 1024 * 1024, "per-file cap keeps the earlier writes");
+			try (Stream<Path> files = Files.list(root)) {
+				eq((int) files.count(), 0, "nothing on disk");
+			}
 		} finally {
 			delete(root);
 		}

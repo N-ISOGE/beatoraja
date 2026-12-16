@@ -29,8 +29,20 @@ public final class PreviewSandbox {
 		return files.containsKey(key(path));
 	}
 
-	public void writeFile(Path path, byte[] data) {
-		files.put(key(path), Arrays.copyOf(data, data.length));
+	/** 仮想ファイル全体の上限。超える書き込みは保存せず false を返す */
+	public static final long MAX_TOTAL_BYTES = 32L * 1024 * 1024;
+	private long totalBytes;
+
+	public synchronized boolean writeFile(Path path, byte[] data) {
+		final Path key = key(path);
+		final byte[] old = files.get(key);
+		final long next = totalBytes - (old != null ? old.length : 0) + data.length;
+		if (next > MAX_TOTAL_BYTES) {
+			return false;
+		}
+		files.put(key, Arrays.copyOf(data, data.length));
+		totalBytes = next;
+		return true;
 	}
 
 	public int fileCount() {

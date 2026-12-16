@@ -418,14 +418,14 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 				this.pos = append ? length : 0;
 			}
 
-			private void commit(PreviewSandbox preview) {
+			private void commit(PreviewSandbox preview) throws IOException {
 				this.preview = preview;
 				store();
 			}
 
-			private void store() {
-				if (path != null && preview != null) {
-					preview.writeFile(path, java.util.Arrays.copyOf(data, length));
+			private void store() throws IOException {
+				if (path != null && preview != null && !preview.writeFile(path, java.util.Arrays.copyOf(data, length))) {
+					throw new IOException("Lua preview output too large");
 				}
 			}
 
@@ -441,9 +441,10 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 				if (append) {
 					pos = length;
 				}
+				if (string.m_length > MAX_FILE_BYTES - pos) throw new IOException("Lua output too large");
 				final int end = pos + string.m_length;
 				if (end > data.length) {
-					data = java.util.Arrays.copyOf(data, Math.max(end, data.length * 2 + 16));
+					data = java.util.Arrays.copyOf(data, (int) Math.min(MAX_FILE_BYTES, Math.max(end, data.length * 2L + 16)));
 				}
 				System.arraycopy(string.m_bytes, string.m_offset, data, pos, string.m_length);
 				pos = end;
