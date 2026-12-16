@@ -190,6 +190,35 @@ public final class SongDownloadService implements AutoCloseable {
 	}
 
 	/**
+	 * ダウンロードを要求できないときに画面へ出す文言。理由に加え、楽曲があれば配布サイトを開くかどうかを示す。
+	 *
+	 * @param downloaderId 設定されたダウンローダーの id（空なら未設定）
+	 * @param service 起動したダウンローダー。見つからなかった場合は null
+	 * @param song 対象の楽曲。なければ理由だけを返す
+	 */
+	public static String unavailableMessage(String downloaderId, SongDownloadService service, SongData song) {
+		String reason;
+		if (downloaderId == null || downloaderId.isEmpty()) {
+			reason = "No song downloader is selected (launcher: Song downloader).";
+		} else if (service == null) {
+			reason = "Song downloader not found: downloader/" + downloaderId + "/" + DownloaderManifest.FILE_NAME;
+		} else if (!service.isAvailable()) {
+			reason = "Song downloader is disabled after an error. Restart beatoraja to retry.";
+		} else if (DownloadRequest.of(song, null) == null) {
+			reason = "This chart has no hash to request a download.";
+		} else {
+			reason = "Song downloader is unavailable.";
+		}
+		if (song == null) {
+			return reason;
+		}
+		boolean site = (song.getUrl() != null && !song.getUrl().isEmpty())
+				|| (song.getAppendurl() != null && !song.getAppendurl().isEmpty())
+				|| (service != null && service.getFallbackUrl(song) != null);
+		return reason + (site ? " Opening the download site." : " No download site is known for this chart.");
+	}
+
+	/**
 	 * 画面に表示する進捗。処理中の要求がなければ null。
 	 */
 	public synchronized String getStatusText() {
