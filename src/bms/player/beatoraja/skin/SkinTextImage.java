@@ -4,6 +4,7 @@ import bms.player.beatoraja.skin.Skin.SkinObjectRenderer;
 
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.IntMap;
@@ -39,6 +40,9 @@ public final class SkinTextImage extends SkinText {
 
 	public SkinTextImage(SkinTextImageSource source, int id) {
 		super(id);
+		// 影の指定がなければ影なし。代替文字が SkinTextFont の既定の影(2)を引き継がないようにする。
+		// No shadow unless one is set, so fallback characters do not inherit SkinTextFont's default shadow (2).
+		if (getShadowOffset() == null) { setShadowOffset(new Vector2()); }
 		this.source = source;
 		if (this.source != null) {
 			this.source.retain();

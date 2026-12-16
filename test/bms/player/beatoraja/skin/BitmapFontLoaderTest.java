@@ -437,8 +437,12 @@ public final class BitmapFontLoaderTest {
 
             // 既キャッシュ 2 ページの Texture 生成後に別ページ失敗で全破棄される経路を踏む
             SkinLoader.getResource().dispose();
-            SkinLoader.getResource().getPixmap(folder.resolve("p0.png").toString());
-            SkinLoader.getResource().getPixmap(folder.resolve("p1.png").toString());
+            // ローダーはページのパスを '/' 区切りにする。同じ鍵で先に読まないと Windows では全ページが非同期になり、
+            // 欠けたページが先に失敗すると Texture が一つも作られない(実行ごとに結果が変わる)。
+            // The loader keys pages with '/' separators. Pre-load with the same key, or on Windows every page goes async and
+            // a missing page that fails first leaves no Texture created (the outcome varies by run).
+            SkinLoader.getResource().getPixmap(folder.resolve("p0.png").toString().replace('\\', '/'));
+            SkinLoader.getResource().getPixmap(folder.resolve("p1.png").toString().replace('\\', '/'));
             Path partialFourFont = folder.resolve("partial-four.fnt");
             Files.writeString(partialFourFont,
                     "info face=\"Partial4\" size=24 padding=0,0,0,0 spacing=0,0\n"
