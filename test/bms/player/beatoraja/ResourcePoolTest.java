@@ -88,6 +88,7 @@ public final class ResourcePoolTest {
                     "Headerless TGA pixels must be preserved");
             pixmap.dispose();
 
+            assertDeclaredSizeChecked(directory);
             assertConvertKeepsSpriteSheet();
             assertOversizedSpriteSheetRejected();
         } finally {
@@ -96,6 +97,45 @@ public final class ResourcePoolTest {
                 paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
             }
         }
+    }
+
+    /** A PNG header declaring 20000x20000 must be refused before any pixel is decoded. */
+    private static void assertDeclaredSizeChecked(Path directory) throws Exception {
+        check(PixmapResourcePool.isWithinPixelBudget(8192, 8192), "8192x8192 fits the pixel budget");
+        check(!PixmapResourcePool.isWithinPixelBudget(8192, 8193), "Above MAX_IMAGE_PIXELS must be refused");
+        check(!PixmapResourcePool.isWithinPixelBudget(0, 1), "Zero width must be refused");
+
+        byte[] png = pngHeader(20000, 20000);
+        int[] size = PixmapResourcePool.probeSize(new ByteArrayInputStream(png));
+        check(size != null && size[0] == 20000 && size[1] == 20000, "PNG header size must be probed");
+        try {
+            PixmapResourcePool.readImage(png);
+            throw new AssertionError("Oversized PNG must be refused before decoding");
+        } catch (IOException expected) {
+        }
+        Path huge = directory.resolve("huge.png");
+        java.nio.file.Files.write(huge, png);
+        check(PixmapResourcePool.loadPicture(huge.toString()) == null, "Oversized local PNG must not reach a decoder");
+
+        BufferedImage small = new BufferedImage(4, 3, BufferedImage.TYPE_INT_ARGB);
+        Path smallPng = directory.resolve("small.png");
+        check(ImageIO.write(small, "png", smallPng.toFile()), "PNG writer must exist");
+        Pixmap pixmap = PixmapResourcePool.loadPicture(smallPng.toString());
+        check(pixmap != null && pixmap.getWidth() == 4 && pixmap.getHeight() == 3, "Small PNG must still load");
+        pixmap.dispose();
+    }
+
+    /** PNG signature and IHDR only: enough for a reader to report the size, no pixel data. */
+    private static byte[] pngHeader(int width, int height) {
+        java.nio.ByteBuffer ihdr = java.nio.ByteBuffer.allocate(17);
+        ihdr.put("IHDR".getBytes(StandardCharsets.ISO_8859_1)).putInt(width).putInt(height)
+                .put((byte) 8).put((byte) 6).put((byte) 0).put((byte) 0).put((byte) 0);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(ihdr.array());
+        java.nio.ByteBuffer png = java.nio.ByteBuffer.allocate(8 + 4 + 17 + 4);
+        png.put(new byte[] { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' });
+        png.putInt(13).put(ihdr.array()).putInt((int) crc.getValue());
+        return png.array();
     }
 
     private static void assertOversizedSpriteSheetRejected() {
