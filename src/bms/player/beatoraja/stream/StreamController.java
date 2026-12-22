@@ -3,6 +3,7 @@ package bms.player.beatoraja.stream;
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.IOException;
+import java.io.Reader;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -15,6 +16,13 @@ import bms.player.beatoraja.stream.command.StreamRequestCommand;
  * beatoraja パイプで受け取った文字列処理
  */
 public class StreamController {
+    /** パイプの入力は信頼しない。 / Pipe input is untrusted. */
+    static final int MAX_LINE_CHARS = 64 * 1024;
+    static final int MAX_LOG_CHARS = 128;
+
+    private static final class LineTooLongException extends IOException {
+    }
+
     StreamCommand[] commands;
     BufferedReader pipeBuffer;
     Thread polling;
@@ -54,9 +62,18 @@ public class StreamController {
         }
         polling = new Thread(() -> {
             try {
-                String line = null;
-                while (!Thread.interrupted() && (line = pipeBuffer.readLine()) != null) {
-                    Logger.getGlobal().info("受信:" + line);
+                while (!Thread.interrupted()) {
+                    String line;
+                    try {
+                        line = readLineBounded(pipeBuffer, MAX_LINE_CHARS);
+                    } catch (LineTooLongException e) {
+                        Logger.getGlobal().warning("Stream pipe line exceeded " + MAX_LINE_CHARS + " chars; skipping line");
+                        continue;
+                    }
+                    if (line == null) {
+                        break;
+                    }
+                    Logger.getGlobal().info("受信:" + logPreview(line));
                     try {
                         execute(line);
                     } catch (RuntimeException e) {
@@ -92,13 +109,56 @@ public class StreamController {
         Logger.getGlobal().info("パイプリソース破棄完了");
     }
 
-    private void execute(String line) {
+    /** 行頭の「命令 + 空白」だけを命令とみなす。 / Only a line that starts with "command + space" runs that command. */
+    void execute(String line) {
         for(int i = 0; i < commands.length; i++) {
-            String cmd = commands[i].COMMAND_STRING + " ";
-            String[] splitLine = line.split(cmd);
-            String data = splitLine.length == 2 ? splitLine[1] : "";
-            commands[i].run(data);
+            String prefix = commands[i].COMMAND_STRING + " ";
+            if (line.startsWith(prefix)) {
+                commands[i].run(line.substring(prefix.length()));
+            }
         }
+    }
+
+    /** 長すぎる行は行末まで読み捨てて {@link LineTooLongException} を投げる。 / An overlong line is discarded up to its end. */
+    static String readLineBounded(Reader in, int maxChars) throws IOException {
+        StringBuilder out = new StringBuilder(128);
+        int c;
+        while ((c = in.read()) != -1) {
+            if (c == '\n') {
+                return stripCarriageReturn(out);
+            }
+            if (out.length() >= maxChars) {
+                while ((c = in.read()) != -1 && c != '\n') {
+                    // 残りを捨てる / discard the rest of the line
+                }
+                throw new LineTooLongException();
+            }
+            out.append((char) c);
+        }
+        return out.length() == 0 ? null : stripCarriageReturn(out);
+    }
+
+    private static String stripCarriageReturn(StringBuilder line) {
+        int length = line.length();
+        return length > 0 && line.charAt(length - 1) == '\r' ? line.substring(0, length - 1) : line.toString();
+    }
+
+    /** XML ログを壊さないよう、短くして危険な文字を置き換える。 / Keeps the XML log well-formed and short. */
+    static String logPreview(String line) {
+        int limit = Math.min(line.length(), MAX_LOG_CHARS);
+        StringBuilder out = new StringBuilder(limit + 16);
+        for (int i = 0; i < limit; i++) {
+            char c = line.charAt(i);
+            boolean pairedSurrogate = Character.isHighSurrogate(c) ? i + 1 < limit && Character.isLowSurrogate(line.charAt(i + 1))
+                    : Character.isLowSurrogate(c) && i > 0 && Character.isHighSurrogate(line.charAt(i - 1));
+            boolean unsafe = Character.isISOControl(c) || c == '\uFFFE' || c == '\uFFFF'
+                    || (Character.isSurrogate(c) && !pairedSurrogate);
+            out.append(unsafe ? '?' : c);
+        }
+        if (line.length() > limit) {
+            out.append("...(").append(line.length()).append(" chars)");
+        }
+        return out.toString();
     }
 
 }
