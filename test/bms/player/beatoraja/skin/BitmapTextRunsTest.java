@@ -208,6 +208,42 @@ public final class BitmapTextRunsTest {
                 "image text run widths follow an animated height without a text change");
     }
 
+    /**
+     * 画像文字の代替文字は画像文字の影に従う。影の指定がない LR2 画像フォントでは影なし(SkinTextFont の既定 2 を引き継がない)。
+     * Fallback characters in image text follow the image text's shadow: none for LR2 image fonts that set no shadow
+     * (SkinTextFont's default of 2 is not inherited).
+     */
+    private static void imageFallbackShadowFollowsImageText() {
+        SkinTextImage.SkinTextImageSource source = new SkinTextImage.SkinTextImageSource(false);
+        source.setSize(20);
+        SkinTextImage text = new SkinTextImage(source);
+        try {
+            SkinTextFont fallback = imageFallbackFont(text);
+            check(fallback != null && fallback.getShadowOffset().isZero(),
+                    "image text fallback has no shadow when the image text sets none");
+            text.setShadowOffset(new com.badlogic.gdx.math.Vector2(3, 3));
+            fallback = imageFallbackFont(text);
+            check(fallback.getShadowOffset().x == 3 && fallback.getShadowOffset().y == 3,
+                    "image text fallback copies the image text shadow");
+        } finally {
+            text.dispose();
+        }
+    }
+
+    /** 画像文字の代替 SkinTextFont を用意して返す(GL 不要)。 / Prepares and returns the image text's fallback SkinTextFont (no GL). */
+    private static SkinTextFont imageFallbackFont(SkinTextImage text) {
+        try {
+            var field = SkinTextImage.class.getDeclaredField("fallback");
+            field.setAccessible(true);
+            Object fallback = field.get(text);
+            var prepared = fallback.getClass().getDeclaredMethod("prepared");
+            prepared.setAccessible(true);
+            return (SkinTextFont) prepared.invoke(fallback);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private static float imageTextWidth(SkinTextImage text) {
         try {
             var field = SkinTextImage.class.getDeclaredField("textwidth");
@@ -276,6 +312,7 @@ public final class BitmapTextRunsTest {
         sharedGlobalSource();
         idleGlobalAtlases();
         imageRunsFollowHeight();
+        imageFallbackShadowFollowsImageText();
         bitmapActiveAtlasBounded(args.length == 0 ? "font/VL-Gothic-Regular.ttf" : args[0]);
         fallbackFormatSplit();
         System.out.println("CHECKS=" + checks + " FAILURES=0 SCOPE=CPU_LAYOUT_NO_GL");
