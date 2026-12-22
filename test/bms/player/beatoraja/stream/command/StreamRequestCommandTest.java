@@ -79,6 +79,11 @@ public final class StreamRequestCommandTest {
 			messages.clear();
 			command.run("B".repeat(64));
 			check(messages.equals(List.of("B はリクエスト済です")), "A repeated request is not announced as added: " + messages);
+			messages.clear();
+			// 16 進でない 64 文字は sha256 ではない / 64 characters that are not hex are not a sha256
+			command.run("G".repeat(64));
+			command.run("a".repeat(63) + "%");
+			check(messages.isEmpty(), "A non-hex request is ignored: " + messages);
 
 			KeyboardQueueTestSupport.set(main, MainController.class, "current", select);
 			String shown = "";

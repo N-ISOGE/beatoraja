@@ -18,7 +18,6 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.swing.JOptionPane;
@@ -26,6 +25,8 @@ import javax.swing.JOptionPane;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics;
+import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
@@ -116,7 +117,13 @@ public class MainLoader extends Application {
 					auto = BMSPlayerMode.PLAY;
 				}
 			} else {
-				bmsPath = Paths.get(s);
+				try {
+					bmsPath = Paths.get(s);
+				} catch (InvalidPathException e) {
+					// 使えない文字を含む引数で起動を止めない / An argument with characters invalid in a path does not stop startup
+					Logger.getGlobal().warning("Invalid BMS path argument ignored: " + e.getMessage());
+					continue;
+				}
 				if(auto == null) {
 					auto = BMSPlayerMode.PLAY;
 				}
@@ -526,11 +533,22 @@ public class MainLoader extends Application {
 		}
 	}
 
-	private static class GithubVersionChecker implements VersionChecker {
-		private static final Pattern RELEASE_NAME = Pattern.compile("\\\"name\\\"\\s*:\\s*\\\"((?:\\\\\\\\.|[^\\\"\\\\\\\\])*)\\\"");
+	static class GithubVersionChecker implements VersionChecker {
+		private static final String DEFAULT_RELEASE_URL = "https://api.github.com/repos/exch-bms2/beatoraja/releases/latest";
+		private static final int MAX_RELEASE_RESPONSE_BYTES = 1024 * 1024;
+		private static final Pattern SAFE_VERSION = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$");
 
+		private final String releaseUrl;
 		private String dlurl;
 		private String message;
+
+		GithubVersionChecker() {
+			this(DEFAULT_RELEASE_URL);
+		}
+
+		GithubVersionChecker(String releaseUrl) {
+			this.releaseUrl = releaseUrl;
+		}
 
 		public String getMessage() {
 			if(message == null) {
@@ -548,13 +566,13 @@ public class MainLoader extends Application {
 
 		private void getInformation() {
 			try {
-				URL url = new URL("https://api.github.com/repos/exch-bms2/beatoraja/releases/latest");
+				URL url = new URL(releaseUrl);
 				URLConnection connection = url.openConnection();
 				connection.setConnectTimeout(5000);
 				connection.setReadTimeout(5000);
 				connection.setRequestProperty("Accept", "application/vnd.github+json");
 				connection.setRequestProperty("User-Agent", "beatoraja-version-checker");
-				final String name = getReleaseName(connection);
+				final String name = normalizeVersion(getReleaseName(connection));
 				if (MainController.getVersion().contains(name)) {
 					message = "最新版を利用中です";
 				} else {
@@ -568,19 +586,61 @@ public class MainLoader extends Application {
 		}
 
 		private String getReleaseName(URLConnection connection) throws IOException {
-			StringBuilder response = new StringBuilder();
-			try (Reader reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
-				char[] buffer = new char[4096];
-				for (int length; (length = reader.read(buffer)) >= 0;) {
-					response.append(buffer, 0, length);
+			byte[] bytes;
+			try (InputStream input = connection.getInputStream()) {
+				bytes = input.readNBytes(MAX_RELEASE_RESPONSE_BYTES + 1);
+			}
+			if (bytes.length > MAX_RELEASE_RESPONSE_BYTES) {
+				throw new IOException("GitHub release response exceeds " + MAX_RELEASE_RESPONSE_BYTES + " bytes");
+			}
+			return parseReleaseName(new String(bytes, StandardCharsets.UTF_8));
+		}
+
+		static String parseReleaseName(String body) throws IOException {
+			JsonValue root;
+			try {
+				root = new JsonReader().parse(body);
+			} catch (RuntimeException e) {
+				throw new IOException("Malformed GitHub release JSON", e);
+			}
+			if (root == null || !root.isObject()) {
+				throw new IOException("GitHub release response is not a JSON object");
+			}
+			String rawName = rootString(root, "name");
+			if (rawName != null && !rawName.isBlank()) {
+				String trimmedName = rawName.trim();
+				if (isSafeVersion(trimmedName)) {
+					return normalizeVersion(trimmedName);
 				}
 			}
-
-			Matcher matcher = RELEASE_NAME.matcher(response);
-			if (!matcher.find()) {
-				throw new IOException("GitHub release response does not contain a name");
+			String rawTag = rootString(root, "tag_name");
+			if (rawTag != null && !rawTag.isBlank()) {
+				String trimmedTag = rawTag.trim();
+				if (isSafeVersion(trimmedTag)) {
+					return normalizeVersion(trimmedTag);
+				}
 			}
-			return matcher.group(1).replace("\\\\\"", "\"").replace("\\\\\\\\", "\\");
+			throw new IOException("GitHub release version failed validation");
+		}
+
+		static String normalizeVersion(String version) {
+			if (version == null) {
+				return null;
+			}
+			String trimmed = version.trim();
+			if (trimmed.length() > 1 && (trimmed.charAt(0) == 'v' || trimmed.charAt(0) == 'V')) {
+				return trimmed.substring(1);
+			}
+			return trimmed;
+		}
+
+		private static String rootString(JsonValue root, String key) {
+			JsonValue value = root.get(key);
+			return value != null && value.isString() ? value.asString() : null;
+		}
+
+		static boolean isSafeVersion(String version) {
+			return version != null && !version.contains("..") && SAFE_VERSION.matcher(version).matches();
 		}
 	}
 

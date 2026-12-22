@@ -1,10 +1,24 @@
 package bms.player.beatoraja.external;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
+import java.io.InterruptedIOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import bms.player.beatoraja.song.SongData;
@@ -20,6 +34,15 @@ import bms.player.beatoraja.TableData.TableFolder;
  */
 public class BMSSearchAccessor extends TableDataAccessor.TableAccessor {
 	private static String API_STRING = "https://api.bmssearch.net/v1/bmses/search?orderBy=PUBLISHED&orderDirection=DESC&limit=20";
+	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
+	private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+	private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+			.connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
+	private static final ScheduledExecutorService BODY_TIMEOUT = Executors.newSingleThreadScheduledExecutor(task -> {
+		Thread thread = new Thread(task, "bms-search-http-body-timeout");
+		thread.setDaemon(true);
+		return thread;
+	});
 
 	private String tabledir;
 
@@ -62,7 +85,13 @@ public class BMSSearchAccessor extends TableDataAccessor.TableAccessor {
 			}
 
 			// MD5取得処理
-			try (InputStream bmsInput = open("https://api.bmssearch.net/v1/bmses/" + element.getId() + "/patterns?limit=1")) {
+			String safeId = pathSegment(element.getId());
+			if (safeId == null) {
+				failures++;
+				Logger.getGlobal().warning("BMS Searchの譜面 ID が不正です: " + element.getTitle());
+				continue;
+			}
+			try (InputStream bmsInput = open("https://api.bmssearch.net/v1/bmses/" + safeId + "/patterns?limit=1")) {
 				Json _json = new Json();
 				_json.setIgnoreUnknownFields(true);
 				BMSPatterns[] patterns = _json.fromJson(BMSPatterns[].class, bmsInput);
@@ -94,9 +123,71 @@ public class BMSSearchAccessor extends TableDataAccessor.TableAccessor {
 		return td;
 	}
 
-	/** URL を開く。テストで差し替える / Opens a URL; replaced in tests */
+	/**
+	 * 応答の ID を URL の 1 区画として使えるときだけ符号化して返す。 / Returns the response ID encoded as one URL path
+	 * segment, or null when it could leave that segment.
+	 */
+	static String pathSegment(String id) {
+		if (id == null) {
+			return null;
+		}
+		String trimmed = id.trim();
+		if (trimmed.isEmpty() || trimmed.contains("..") || trimmed.chars().anyMatch(c -> c == '/' || c == '\\'
+				|| c == '?' || c == '#' || Character.isISOControl(c))) {
+			return null;
+		}
+		return URLEncoder.encode(trimmed, StandardCharsets.UTF_8).replace("+", "%20");
+	}
+
+	/**
+	 * URL を開く。テストで差し替える。応答は信頼せず、http(s)・時間・大きさを制限して読み切る。
+	 * Opens a URL; replaced in tests. The response is untrusted: http(s) only, bounded in time and size.
+	 */
 	protected InputStream open(String url) throws IOException {
-		return new URL(url).openStream();
+		final URI uri;
+		try {
+			uri = URI.create(url);
+		} catch (IllegalArgumentException e) {
+			throw new IOException("Invalid BMS Search URL: " + url, e);
+		}
+		String scheme = uri.getScheme();
+		if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme) || uri.getHost() == null) {
+			throw new IOException("Unsupported BMS Search URL: " + url);
+		}
+		HttpRequest request = HttpRequest.newBuilder(uri).timeout(REQUEST_TIMEOUT)
+				.header("User-Agent", "beatoraja").header("Accept", "application/json").GET().build();
+		final HttpResponse<InputStream> response;
+		try {
+			response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new InterruptedIOException("BMS Search request interrupted");
+		}
+		long deadline = System.nanoTime() + REQUEST_TIMEOUT.toNanos();
+		try (InputStream body = response.body()) {
+			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				throw new IOException("HTTP " + response.statusCode());
+			}
+			// 止まった本文も期限で閉じる / A stalled body is closed at the deadline
+			AtomicBoolean timedOut = new AtomicBoolean();
+			ScheduledFuture<?> timeout = BODY_TIMEOUT.schedule(() -> {
+				timedOut.set(true);
+				try { body.close(); } catch (IOException ignored) { }
+			}, Math.max(1L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+			try {
+				byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
+				if (timedOut.get()) throw new HttpTimeoutException("BMS Search response timed out");
+				if (bytes.length > MAX_RESPONSE_BYTES) throw new IOException("BMS Search response exceeds " + MAX_RESPONSE_BYTES + " bytes");
+				return new ByteArrayInputStream(bytes);
+			} catch (IOException e) {
+				if (timedOut.get() && !(e instanceof HttpTimeoutException)) {
+					throw (IOException) new HttpTimeoutException("BMS Search response timed out").initCause(e);
+				}
+				throw e;
+			} finally {
+				timeout.cancel(false);
+			}
+		}
 	}
 
 	@Override

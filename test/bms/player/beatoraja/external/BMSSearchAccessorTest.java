@@ -44,6 +44,11 @@ public final class BMSSearchAccessorTest {
 			}.read() == null, "No table is returned when no song could be fetched");
 			TableData[] saved = new TableDataAccessor(dir.toString()).readAll();
 			check(saved.length == 1 && songs(saved[0]) == 3, "The saved table survives failed updates");
+			// 応答の ID は URL の 1 区画を出られない / A response ID cannot leave its URL path segment
+			check("a%20b".equals(BMSSearchAccessor.pathSegment("a b")), "An ID is encoded");
+			for (String bad : new String[] { null, "", "..", "../x", "a/b", "a\\b", "a?b", "a#b", "a\nb" }) {
+				check(BMSSearchAccessor.pathSegment(bad) == null, "Unsafe ID rejected: " + bad);
+			}
 			System.out.println("BMSSearchAccessorTest passed");
 		} finally {
 			TestFiles.deleteTree(dir);

@@ -8,6 +8,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import bms.player.beatoraja.MessageRenderer;
 import bms.player.beatoraja.select.MusicSelector;
 import bms.player.beatoraja.select.bar.HashBar;
@@ -20,6 +21,9 @@ public class StreamRequestCommand extends StreamCommand {
     private static final int MESSAGE_TIME = 3000;
     /** 選曲画面に戻ったかを確かめる間隔(ms) */
     private static final long SELECT_POLL_MILLIS = 200;
+    private static final Pattern SHA256 = Pattern.compile("[0-9a-fA-F]{64}");
+    /** 選曲画面の外で溜められる未表示リクエストの上限 / Pending requests kept while away from the select screen */
+    static final int MAX_PENDING = 1024;
 
     private final MusicSelector selector;
     private final MessageRenderer notifier;
@@ -40,11 +44,10 @@ public class StreamRequestCommand extends StreamCommand {
 
     @Override
     public void run(String data) {
-        if (data.length() != 64) {
+        // パイプの入力は信頼しない。16 進 64 文字だけを sha256 とみなす。 / Untrusted input: only 64 hex digits are a sha256.
+        if (data == null || !SHA256.matcher(data).matches()) {
             return;
         }
-
-        // is sha256
         updater.set(data);
     }
 
@@ -68,6 +71,10 @@ public class StreamRequestCommand extends StreamCommand {
 
         void set(String sha256) {
             synchronized (lock) {
+                if (pending.size() >= MAX_PENDING) {
+                    Logger.getGlobal().warning("Stream request queue is full; request dropped");
+                    return;
+                }
                 final boolean requested = pending.contains(sha256) || isRequested(sha256);
                 pending.addLast(sha256);
                 lock.notifyAll();
