@@ -133,6 +133,8 @@ public final class FFmpegProcessorLifecycleTest {
                 (proxy, method, args) -> switch (method.getName()) {
                     case "openStream" -> input.open();
                     case "localPath" -> Optional.empty();
+                    // Unknown size, as the SongResource default reports for a remote resource.
+                    case "size" -> -1L;
                     case "displayPath", "name", "cacheKey" -> "synthetic & movie.mp4";
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
