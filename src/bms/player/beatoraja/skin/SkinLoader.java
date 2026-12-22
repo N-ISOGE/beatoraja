@@ -129,7 +129,7 @@ public abstract class SkinLoader {
         try {
             Path root = Path.of(config.getSkinpath()).toAbsolutePath().normalize();
             Path entry = SkinPathPolicy.requireInside(root, Path.of(skinConfig.getPath()));
-            Path assetRoot = entry.toString().endsWith(".lr2skin") ? root : entry.getParent();
+            Path assetRoot = entry.toString().toLowerCase(Locale.ROOT).endsWith(".lr2skin") ? root : entry.getParent();
             previewSkinRoot.set(assetRoot);
             return load(state, type, skinConfig, false, entry.getParent());
         } catch (java.io.IOException | InvalidPathException e) {
