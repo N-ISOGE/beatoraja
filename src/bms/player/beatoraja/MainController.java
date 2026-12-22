@@ -551,6 +551,8 @@ public final class MainController {
 				download.start();
 			} else {
 				Logger.getGlobal().warning("ダウンローダーが利用できません: " + config.getDownloader());
+				messageRenderer.addMessage(SongDownloadService.unavailableMessage(config.getDownloader(), null, null),
+						8000, Color.RED, 1);
 			}
 		}
 
@@ -958,20 +960,30 @@ public final class MainController {
 	 */
 	public boolean requestSongDownload(SongData song, String tableUrl) {
 		if (download == null) {
-			return false;
+			return notifyDownloadUnavailable(song);
 		}
 		DownloadRequest request = DownloadRequest.of(song, tableUrl);
 		if (request == null) {
-			return false;
+			return notifyDownloadUnavailable(song);
 		}
 		return switch (download.submit(request)) {
 		case QUEUED -> {
 			messageRenderer.addMessage("download requested: " + request.displayName(), 3000, Color.LIME, 1);
 			yield true;
 		}
-		case ALREADY_QUEUED -> true;
-		case UNAVAILABLE -> false;
+		case ALREADY_QUEUED -> {
+			messageRenderer.addMessage("download already requested: " + request.displayName(), 3000, Color.LIME, 1);
+			yield true;
+		}
+		case UNAVAILABLE -> notifyDownloadUnavailable(song);
 		};
+	}
+
+	/** ダウンロードできない理由と、配布サイトを開くかどうかを表示する */
+	private boolean notifyDownloadUnavailable(SongData song) {
+		messageRenderer.addMessage(SongDownloadService.unavailableMessage(config.getDownloader(), download, song),
+				5000, Color.YELLOW, 1);
+		return false;
 	}
 
 	/** ダウンローダーの結果を反映し、進捗を表示する（メインスレッド） */
