@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -95,11 +97,31 @@ public abstract class SongArchive {
 	}
 
 	protected static Path extractionTarget(Path root, String entryName, String errorPrefix) throws IOException {
-		Path target = root.resolve(entryName).normalize();
+		Path target;
+		try {
+			target = root.resolve(entryName).normalize();
+		} catch (InvalidPathException e) {
+			// Names such as "a:b" or "x " are valid inside an archive but not on this file system.
+			throw new IOException("Unsafe " + errorPrefix + ": " + entryName, e);
+		}
 		if (!target.startsWith(root)) {
 			throw new IOException("Unsafe " + errorPrefix + ": " + entryName);
 		}
 		return target;
+	}
+
+	/**
+	 * Creates a new file for one extracted entry. Fails instead of overwriting when
+	 * two entries map to the same file, e.g. "A.bms" and "a.bms" on a
+	 * case-insensitive file system.
+	 */
+	protected static OutputStream newExtractedFile(Path target, String errorPrefix, String entryName)
+			throws IOException {
+		try {
+			return Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+		} catch (java.nio.file.FileAlreadyExistsException e) {
+			throw new IOException("Duplicate " + errorPrefix + " on this file system: " + entryName, e);
+		}
 	}
 
 	protected static byte[] readLimited(InputStream input, ByteArrayOutputStream output, long maxSize,

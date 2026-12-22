@@ -49,6 +49,11 @@ public final class SongResources {
 	 * listing intentionally requires a future manifest API and is unsupported.
 	 */
 	public static SongResource remote(URI uri) {
+		String scheme = uri.getScheme();
+		if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
+				|| uri.getRawAuthority() == null) {
+			throw new IllegalArgumentException("Remote song resources must be absolute HTTP(S) URIs: " + uri);
+		}
 		return new RemoteSongResource(uri.normalize());
 	}
 
@@ -171,7 +176,13 @@ public final class SongResources {
 
 		@Override
 		public SongResource resolve(String relativePath) {
-			return remote(uri.resolve(relativePath));
+			// A chart may name "http://other/x.wav" or "//other/x.wav"; stay on the chart's origin.
+			URI resolved = uri.resolve(relativePath);
+			if (!uri.getScheme().equalsIgnoreCase(String.valueOf(resolved.getScheme()))
+					|| !uri.getRawAuthority().equalsIgnoreCase(String.valueOf(resolved.getRawAuthority()))) {
+				throw new IllegalArgumentException("Remote resource escapes the chart's origin: " + relativePath);
+			}
+			return remote(resolved);
 		}
 
 		@Override
