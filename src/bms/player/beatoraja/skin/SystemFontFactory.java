@@ -255,6 +255,12 @@ public final class SystemFontFactory {
             return codePoint >= 0xE0100 && codePoint <= 0xE01EF;
         }
 
+        private BitmapFont.Glyph resolveFallbackOrBox(int codePoint) {
+            GlyphProvider.Result result = glyphProvider.resolveOrMarker(codePoint,
+                    (raster, renderedCodePoint) -> session.pack(raster, renderedCodePoint, codePoint));
+            return result.glyph != null ? result.glyph : session.packMissingBox(codePoint);
+        }
+
         private synchronized BitmapFont.Glyph resolveOnDemand(char ch) {
             BitmapFont.Glyph existing = super.getGlyph(ch);
             if (existing != null) {
@@ -267,17 +273,7 @@ public final class SystemFontFactory {
                 return null;
             }
             try {
-                GlyphProvider.Result result = glyphProvider.resolve(ch, false,
-                        (raster, renderedCodePoint) -> session.pack(raster, renderedCodePoint, ch));
-                BitmapFont.Glyph resolved = result.glyph;
-                if (resolved == null) {
-                    GlyphProvider.Result markerResult = glyphProvider.resolveMissingMarker(
-                            (raster, renderedCodePoint) -> session.pack(raster, renderedCodePoint, ch));
-                    resolved = markerResult.glyph;
-                }
-                if (resolved == null) {
-                    resolved = session.packMissingBox(ch);
-                }
+                BitmapFont.Glyph resolved = resolveFallbackOrBox(ch);
                 if (resolved != null) {
                     setGlyph(ch, resolved);
                     scheduleRenewal();
@@ -337,17 +333,7 @@ public final class SystemFontFactory {
                 return null;
             }
             try {
-                GlyphProvider.Result result = glyphProvider.resolve(codePoint, false,
-                        (raster, renderedCp) -> session.pack(raster, renderedCp, codePoint));
-                BitmapFont.Glyph resolved = result != null ? result.glyph : null;
-                if (resolved == null) {
-                    GlyphProvider.Result markerResult = glyphProvider.resolveMissingMarker(
-                            (raster, renderedCp) -> session.pack(raster, renderedCp, codePoint));
-                    resolved = markerResult != null ? markerResult.glyph : null;
-                }
-                if (resolved == null) {
-                    resolved = session.packMissingBox(codePoint);
-                }
+                BitmapFont.Glyph resolved = resolveFallbackOrBox(codePoint);
                 if (resolved != null) {
                     supplementaryGlyphs.put(codePoint, resolved);
                     scheduleRenewal();

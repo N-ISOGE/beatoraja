@@ -185,9 +185,9 @@ final class FontCoverage {
     }
 
     /**
-     * meta 表の dlng(設計対象言語)と slng(対応言語)を {@link FallbackFontPolicy#canonicalBcp47(String)} で正規化した BCP 47 で返す。
+     * meta 表の dlng(設計対象言語)と slng(対応言語)を {@link FontLanguageTags#canonicalBcp47(String)} で正規化した BCP 47 で返す。
      * 読めなければ空。 / Reads meta dlng (design languages) and slng (supported languages) as BCP 47 tags normalized by
-     * {@link FallbackFontPolicy#canonicalBcp47(String)}. Empty when unreadable.
+     * {@link FontLanguageTags#canonicalBcp47(String)}. Empty when unreadable.
      */
     private static MetaTags metaLanguageTags(ByteBuffer font, int faceIndex) {
         try {
@@ -206,7 +206,7 @@ final class FontCoverage {
                 byte[] raw = new byte[(int) length];
                 meta.get(start, raw);
                 for (String part : new String(raw, StandardCharsets.UTF_8).split(",")) {
-                    String canonical = FallbackFontPolicy.canonicalBcp47(part);
+                    String canonical = FontLanguageTags.canonicalBcp47(part);
                     if (canonical != null) (tag == META_DLNG ? dlng : slng).add(canonical);
                 }
             }

@@ -25,8 +25,14 @@ import java.util.Map;
  */
 final class MissingGlyphMapper {
 
-    private static final char MARKER = '\u25A1';
-    private static final char LAST_RESORT_MARKER = '?';
+    /**
+     * 欠落記号の候補 (□, ▢, ☐, ■, ?)。順序が優先順位。
+     * Missing-glyph marker candidates (□, ▢, ☐, ■, ?) in priority order.
+     */
+    static final int[] MISSING_GLYPH_CANDIDATES = { 0x25a1, 0x25a2, 0x2610, 0x25a0, '?' };
+    static final char MARKER = '\u25A1';
+    static final char LAST_RESORT_MARKER = '?';
+    static final char[] FALLBACK_MARKERS = { MARKER, LAST_RESORT_MARKER };
 
     /**
      * 描画方式ごとの差分。 / Renderer-specific parts.
