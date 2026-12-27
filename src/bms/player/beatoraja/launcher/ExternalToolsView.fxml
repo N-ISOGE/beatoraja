@@ -18,6 +18,39 @@
             <Button fx:id="checkDownload" text="%TOOL_CHECK" onAction="#testDownload"/>
         </HBox>
         <Label fx:id="downloadStatus" wrapText="true"/>
+        <VBox fx:id="chickPkgBox" spacing="6" visible="false" managed="false">
+            <Label text="%CHICKPKG_SECTION" style="-fx-font-weight: bold;"/>
+            <!-- 1. Kubo connection -->
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="%CHICKPKG_ENDPOINT"/><TextField fx:id="chickPkgEndpoint" promptText="http://127.0.0.1:5001" prefWidth="210"/>
+                <Label text="%CHICKPKG_TOKEN_ENV"/><TextField fx:id="chickPkgTokenEnv" promptText="CHICK_PKG_KUBO_TOKEN" prefWidth="170"/>
+                <Button fx:id="chickPkgCheckKubo" text="%CHICKPKG_CHECK_KUBO" onAction="#checkChickPkgKubo"/>
+            </HBox>
+            <!-- 2. Subscriptions / CIDs -->
+            <Label text="%CHICKPKG_SUBSCRIPTIONS"/>
+            <ListView fx:id="chickPkgSubscriptions" prefHeight="96"/>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <TextField fx:id="chickPkgSubName" promptText="%CHICKPKG_NAME" prefWidth="130"/>
+                <TextField fx:id="chickPkgSubAddress" promptText="%CHICKPKG_ADDRESS" HBox.hgrow="ALWAYS"/>
+                <Button fx:id="chickPkgAddSub" text="%CHICKPKG_ADD" onAction="#addChickPkgSubscription"/>
+                <Button fx:id="chickPkgRemoveSub" text="%CHICKPKG_REMOVE" onAction="#removeChickPkgSubscription"/>
+            </HBox>
+            <!-- 3. Sync / Unpin -->
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Button fx:id="chickPkgSync" text="%CHICKPKG_SYNC" onAction="#syncChickPkg"/>
+                <Button fx:id="chickPkgUnpin" text="%CHICKPKG_UNPIN" onAction="#unpinChickPkg"/>
+            </HBox>
+            <!-- 4. Policy toggles -->
+            <Label text="%CHICKPKG_POLICY"/>
+            <HBox alignment="CENTER_LEFT" spacing="12">
+                <CheckBox fx:id="chickPkgIncludeBga" text="%CHICKPKG_INCLUDE_BGA"/>
+                <CheckBox fx:id="chickPkgPreserveOrig" text="%CHICKPKG_PRESERVE_ORIG"/>
+                <CheckBox fx:id="chickPkgGatewayFallback" text="%CHICKPKG_GATEWAY_FALLBACK"/>
+            </HBox>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="%CHICKPKG_SEEDING"/><ComboBox fx:id="chickPkgSeeding" prefWidth="210"/>
+            </HBox>
+        </VBox>
         <Separator/>
         <Label text="%TOOL_PREVIEW" style="-fx-font-weight: bold;"/>
         <HBox alignment="CENTER_LEFT" spacing="8">
