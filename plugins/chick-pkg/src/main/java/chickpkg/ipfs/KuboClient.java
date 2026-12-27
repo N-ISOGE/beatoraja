@@ -48,6 +48,7 @@ public final class KuboClient implements AutoCloseable {
 
     public static final Duration DEFAULT_CONTROL_TIMEOUT = Duration.ofSeconds(10);
     public static final Duration DEFAULT_RESOLVE_TIMEOUT = Duration.ofSeconds(30);
+    public static final Duration DEFAULT_PUBLISH_TIMEOUT = Duration.ofMinutes(5);
     public static final Duration DEFAULT_STREAM_IDLE_TIMEOUT = Duration.ofSeconds(30);
     public static final long MAX_MANIFEST_BYTES = 16L * 1024 * 1024;
 
@@ -433,7 +434,7 @@ public final class KuboClient implements AutoCloseable {
 
     public String namePublish(String cid, String keyName, String lifetime) throws IOException {
         var result = postJson("/api/v0/name/publish?arg=" + enc("/ipfs/" + cid)
-                + "&key=" + enc(keyName) + "&lifetime=" + enc(lifetime), DEFAULT_RESOLVE_TIMEOUT);
+                + "&key=" + enc(keyName) + "&lifetime=" + enc(lifetime), DEFAULT_PUBLISH_TIMEOUT);
         String name = MiniJson.asString(result, "Name");
         if (name == null || name.isBlank()) throw new IOException("Missing published IPNS name");
         return name;

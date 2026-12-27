@@ -90,7 +90,11 @@ public final class PackagePublisher {
                 }
                 token.throwIfCancelled();
                 String lifetime = ipnsLifetime == null || ipnsLifetime.isBlank() ? "8760h" : ipnsLifetime;
-                ipnsId = kubo.namePublish(cid, key.name(), lifetime);
+                try {
+                    ipnsId = kubo.namePublish(cid, key.name(), lifetime);
+                } catch (IOException e) {
+                    throw new IOException("IPNS publish failed (CID already uploaded & pinned: " + cid + "): " + e.getMessage(), e);
+                }
                 report.accept("IPNS " + ipnsId);
             }
             var meta = scan.metadata();

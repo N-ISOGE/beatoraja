@@ -62,7 +62,7 @@
             <HBox alignment="CENTER_LEFT" spacing="8">
                 <Label text="%CHICKPKG_META_ID"/><TextField fx:id="chickPkgMetaId" prefWidth="130"/>
                 <Label text="%CHICKPKG_META_NAME"/><TextField fx:id="chickPkgMetaName" HBox.hgrow="ALWAYS"/>
-                <Label text="%CHICKPKG_META_VERSION"/><TextField fx:id="chickPkgMetaVersion" prefWidth="80"/>
+                <Label text="%CHICKPKG_META_VERSION"/><TextField fx:id="chickPkgMetaVersion" prefWidth="130"/>
             </HBox>
             <HBox alignment="CENTER_LEFT" spacing="8">
                 <Label text="%CHICKPKG_META_AUTHORS"/><TextField fx:id="chickPkgMetaAuthors" promptText="%CHICKPKG_META_AUTHORS_HINT" HBox.hgrow="ALWAYS"/>
