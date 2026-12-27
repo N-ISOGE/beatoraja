@@ -17,9 +17,23 @@ public final class ToolRegistry {
     public static final String DIRECTORY = "tools";
     public static final String MANIFEST = "tool.json";
 
+    private static final Pattern CLASS_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+");
+    private static final long PANEL_JAR_LIMIT = 64L*1024*1024;
+
+    /** Embedded launcher panel. Paths are absolute and inside the tool directory; nothing is loaded here. */
+    public record PanelSpec(Set<Integer> apiVersions, String className, List<Path> classpath) {
+        public boolean supportsApi(int version) { return apiVersions.contains(version); }
+    }
+
     public record Tool(String id, String name, String version, Path directory,
                        Lifecycle lifecycle, Set<Integer> protocols, Map<String, Set<Integer>> capabilities,
-                       List<String> command, Optional<List<String>> gui) {
+                       List<String> command, Optional<List<String>> gui, Optional<PanelSpec> panel) {
+        public Tool(String id, String name, String version, Path directory,
+                    Lifecycle lifecycle, Set<Integer> protocols, Map<String, Set<Integer>> capabilities,
+                    List<String> command, Optional<List<String>> gui) {
+            this(id,name,version,directory,lifecycle,protocols,capabilities,command,gui,Optional.empty());
+        }
+
         public int selectProtocol(int... supported) {
             return Arrays.stream(supported).filter(protocols::contains).max().orElse(-1);
         }
@@ -111,6 +125,48 @@ public final class ToolRegistry {
         }
     }
 
+    /** Metadata check for a panel JAR: regular file under dir, no link on the way, bounded size. */
+    static Path checkPanelJar(Path dir, Path jar) throws IOException {
+        Path base = dir.toAbsolutePath().normalize(), file = jar.toAbsolutePath().normalize();
+        if (!file.startsWith(base) || file.equals(base)
+                || !file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
+            throw new IOException("Panel classpath outside tool directory: "+jar);
+        if (Files.isSymbolicLink(base)) throw new IOException("Linked tool directory: "+base);
+        Path current = base;
+        for (Path part : base.relativize(file)) {
+            current = current.resolve(part);
+            if (Files.isSymbolicLink(current)) throw new IOException("Linked panel classpath: "+jar);
+        }
+        var attributes = Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+        if (!attributes.isRegularFile() || attributes.size()>PANEL_JAR_LIMIT)
+            throw new IOException("Missing or oversized panel JAR: "+jar);
+        return file;
+    }
+
+    private static PanelSpec panel(Path dir, JsonNode node) throws IOException {
+        if (!node.isObject()) throw new IllegalArgumentException("Invalid panel");
+        Set<Integer> api = versions(node.path("api"));
+        String type = text(node,"class",256);
+        if (!CLASS_NAME.matcher(type).matches()) throw new IllegalArgumentException("Invalid panel class");
+        JsonNode entries = node.path("classpath");
+        if (!entries.isArray() || entries.isEmpty() || entries.size()>16)
+            throw new IllegalArgumentException("Invalid panel classpath");
+        List<Path> classpath = new ArrayList<>();
+        for (JsonNode entry : entries) {
+            String value = entry.textValue();
+            if (value==null || value.isBlank() || value.length()>1024 || value.indexOf(0)>=0)
+                throw new IllegalArgumentException("Invalid panel classpath entry");
+            Path relative;
+            try { relative = Path.of(value); }
+            catch (InvalidPathException ex) { throw new IllegalArgumentException("Invalid panel classpath entry"); }
+            if (relative.isAbsolute() || relative.getRoot()!=null) throw new IllegalArgumentException("Absolute panel classpath");
+            for (Path part : relative)
+                if (part.toString().equals("..")) throw new IllegalArgumentException("Panel classpath escapes tool directory");
+            classpath.add(checkPanelJar(dir,dir.resolve(relative)));
+        }
+        return new PanelSpec(api,type,List.copyOf(classpath));
+    }
+
     public static Tool load(Path directory) throws IOException {
         return load(directory,false);
     }
@@ -163,7 +219,15 @@ public final class ToolRegistry {
                 Logger.getGlobal().warning(id+" GUI: "+ex.getMessage());
             }
         }
-        return new Tool(id,name,version,dir,lifecycle,protocols,Map.copyOf(caps),command,gui);
+        Optional<PanelSpec> panel = Optional.empty();
+        if (root.has("panel")) {
+            try {
+                panel = Optional.of(panel(dir,root.get("panel")));
+            } catch (IOException | IllegalArgumentException ex) {
+                Logger.getGlobal().warning(id+" panel: "+ex.getMessage());
+            }
+        }
+        return new Tool(id,name,version,dir,lifecycle,protocols,Map.copyOf(caps),command,gui,panel);
     }
 
     public List<Entry> discover(Path root) throws IOException {

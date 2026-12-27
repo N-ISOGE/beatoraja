@@ -252,6 +252,16 @@ val fatJar by tasks.registering(Jar::class) {
     duplicatesStrategy = DuplicatesStrategy.FAIL
     manifest.attributes("Main-Class" to application.mainClass.get())
 }
+// Compile-only API for external tools that embed a settings panel in the launcher.
+val toolPanelApiJar by tasks.registering(Jar::class) {
+    group = "build"
+    description = "Build the embedded tool panel API JAR (ToolPanelProvider and ToolPanelContext only)."
+    archiveFileName.set("beatoraja-tool-panel-api.jar")
+    from(sourceSets.main.get().output.classesDirs) {
+        include("bms/player/beatoraja/tool/ToolPanelProvider.class", "bms/player/beatoraja/tool/ToolPanelContext.class")
+    }
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+}
 
 // The existing regression tests are standalone Java programs, not JUnit tests.
 val regressionClasses = listOf(
@@ -475,7 +485,8 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.skin.lua.LuaStringResultCacheTest",
     "bms.player.beatoraja.tool.ExternalToolManagerTest",
     "bms.player.beatoraja.ToolSettingsTest",
-    "bms.player.beatoraja.download.SongDownloadServiceTest"
+    "bms.player.beatoraja.download.SongDownloadServiceTest",
+    "bms.player.beatoraja.tool.ToolPanelHostTest"
 )
 val regressionTasks = regressionClasses.map { className ->
     tasks.register<JavaExec>("regression${className.substringAfterLast('.')}") {

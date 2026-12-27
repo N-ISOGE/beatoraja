@@ -5,12 +5,17 @@ import bms.player.beatoraja.external.DesktopActions;
 import bms.player.beatoraja.select.BrewerCache;
 import bms.player.beatoraja.tool.ExternalToolManager;
 import bms.player.beatoraja.tool.ExternalToolManager.PreviewSetting;
+import bms.player.beatoraja.tool.ToolPanelContext;
+import bms.player.beatoraja.tool.ToolPanelLoader;
 import bms.player.beatoraja.tool.ToolRegistry;
 import bms.player.beatoraja.tool.ToolRegistry.*;
 import bms.player.beatoraja.tool.ToolSettings;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
+import javafx.scene.layout.VBox;
+import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
 
 import java.io.IOException;
@@ -25,12 +30,15 @@ public final class ExternalToolsView {
     @FXML private Spinner<Integer> seconds, cache;
     @FXML private Button clearPreview, openDownloader, openPreview, checkDownload, checkPreview;
     @FXML private Label downloadStatus, previewStatus, report;
+    @FXML private VBox downloaderPanelHost;
     @FXML private ResourceBundle resources;
 
     private final Map<String,Entry> entries = new LinkedHashMap<>();
     private Config config;
     private Path root = Path.of(".");
-    private boolean scanning, busy;
+    private boolean scanning, busy, panelBusy;
+    private ToolPanelLoader.MountedPanel mountedDownloaderPanel;
+    private PanelContext panelAttempt;
 
     @FXML private void initialize() {
         policy.getItems().setAll(PreviewSetting.values());
@@ -40,7 +48,21 @@ public final class ExternalToolsView {
         generator.valueProperty().addListener((o,old,id) -> refresh());
         downloader.valueProperty().addListener((o,old,id) -> refresh());
         policy.valueProperty().addListener((o,old,value) -> refresh());
+        // Panels live only while the launcher is shown, so the plugin JAR is never left locked.
+        downloaderPanelHost.sceneProperty().addListener((o,old,scene) -> {
+            if (scene==null) return;
+            watch(scene.getWindow());
+            scene.windowProperty().addListener((w,oldWindow,window) -> watch(window));
+        });
     }
+
+    private void watch(Window window) {
+        if (window==null) return;
+        window.addEventHandler(WindowEvent.WINDOW_HIDDEN,e -> dispose());
+        window.addEventHandler(WindowEvent.WINDOW_SHOWN,e -> refresh());
+    }
+
+    void dispose() { unmountDownloaderPanel(); }
 
     void update(Config config) {
         update(config,Path.of("."));
@@ -58,6 +80,13 @@ public final class ExternalToolsView {
     }
 
     void commit(Config config) {
+        if (mountedDownloaderPanel!=null) {
+            try {
+                mountedDownloaderPanel.commit();
+            } catch (Exception ex) {
+                report.setText(text("FAILED")+" · "+ex.getMessage());
+            }
+        }
         String id = downloader.getValue();
         if (id==null) return;
         config.setDownloader(id);
@@ -69,6 +98,7 @@ public final class ExternalToolsView {
 
     private void scan(String id, String provider) {
         scanning = true;
+        unmountDownloaderPanel();
         entries.clear();
         report.setText("");
         try {
@@ -137,14 +167,82 @@ public final class ExternalToolsView {
         if (scanning) return;
         Tool download = selected(false);
         Tool preview = selected(true);
+        syncDownloaderPanel(download);
         clearPreview.setDisable(busy || !ToolRegistry.validId(generator.getValue()));
-        openDownloader.setDisable(download==null || download.gui().isEmpty() || busy);
-        checkDownload.setDisable(download==null || busy);
+        openDownloader.setDisable(download==null || download.gui().isEmpty() || busy || panelBusy);
+        checkDownload.setDisable(download==null || busy || panelBusy);
         checkPreview.setDisable(preview==null || busy || policy.getValue()==PreviewSetting.OFF);
         openPreview.setDisable(checkPreview.isDisable() || preview.gui().isEmpty());
         downloadStatus.setText(status(false));
         boolean warn = policy.getValue()==PreviewSetting.ON && preview==null;
         previewStatus.setText((warn ? text("WARNING")+" · " : "")+status(true));
+    }
+
+    // Load the panel JAR only for the downloader the user selected, and only while the launcher is shown.
+    private void syncDownloaderPanel(Tool download) {
+        if (download==null || download.panel().isEmpty()) {
+            unmountDownloaderPanel();
+            return;
+        }
+        // A failed attempt is not retried until the selection changes, rescan or the window is shown again.
+        if (panelAttempt!=null && panelAttempt.tool==download) return;
+        unmountDownloaderPanel();
+        Window window = downloaderPanelHost.getScene()==null ? null : downloaderPanelHost.getScene().getWindow();
+        if (window==null || !window.isShowing()) return;
+        PanelContext attempt = new PanelContext(download);
+        panelAttempt = attempt;
+        try {
+            mountedDownloaderPanel = ToolPanelLoader.mount(download,attempt);
+            downloaderPanelHost.getChildren().setAll(mountedDownloaderPanel.node());
+            showPanelHost(true);
+        } catch (IOException ex) {
+            showPanelHost(false);
+            report.setText(text("FAILED")+" · "+ex.getMessage());
+        }
+    }
+
+    private void unmountDownloaderPanel() {
+        ToolPanelLoader.MountedPanel mounted = mountedDownloaderPanel;
+        mountedDownloaderPanel = null;
+        panelAttempt = null;
+        panelBusy = false;
+        showPanelHost(false);
+        if (mounted!=null) mounted.close();
+    }
+
+    private void showPanelHost(boolean show) {
+        if (!show) downloaderPanelHost.getChildren().clear();
+        downloaderPanelHost.setVisible(show);
+        downloaderPanelHost.setManaged(show);
+    }
+
+    private final class PanelContext implements ToolPanelContext {
+        private final Tool tool;
+        private final Path game = root.toAbsolutePath().normalize();
+        private final Locale locale = resources.getLocale()==null || resources.getLocale().getLanguage().isEmpty()
+                ? Locale.getDefault() : resources.getLocale();
+
+        private PanelContext(Tool tool) { this.tool = tool; }
+
+        public String toolId() { return tool.id(); }
+        public Path toolDirectory() { return tool.directory(); }
+        public Path gameRoot() { return game; }
+        public Locale locale() { return locale; }
+
+        // Ignore late calls from a panel that has already been unmounted.
+        private boolean current() { return panelAttempt==this && mountedDownloaderPanel!=null; }
+
+        public void reportStatus(String message) {
+            Platform.runLater(() -> { if (current()) report.setText(message); });
+        }
+
+        public void setBusy(boolean value) {
+            Platform.runLater(() -> {
+                if (!current()) return;
+                panelBusy = value;
+                refresh();
+            });
+        }
     }
 
     @FXML private void folder() {
