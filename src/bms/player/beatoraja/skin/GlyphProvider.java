@@ -20,8 +20,6 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
  * a glyph that cannot be packed also lets the next font be tried.</p>
  */
 final class GlyphProvider {
-    private static final int[] MISSING_GLYPH_CANDIDATES = { 0x25a1, 0x25a2, 0x2610, 0x25a0, '?' }; // □, ▢, ☐, ■, ?
-
     enum Kind {
         /** いずれかのフォントがラスタ化してグリフを作った / a font produced the glyph by rasterising it */
         FALLBACK_RASTER,
@@ -168,7 +166,7 @@ final class GlyphProvider {
     Result resolveMissingMarker(GlyphPacker packer) {
         FreeTypeFontGenerator primary = source.getPrimaryGenerator();
         boolean failed = false;
-        for (int candidate : MISSING_GLYPH_CANDIDATES) {
+        for (int candidate : MissingGlyphMapper.MISSING_GLYPH_CANDIDATES) {
             if (primary != null) {
                 Attempt attempt = attempt(primary, candidate, packer);
                 if (attempt.glyph != null) {

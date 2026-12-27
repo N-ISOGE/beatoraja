@@ -39,12 +39,6 @@ import bms.player.beatoraja.skin.FontRenderRetirement.FontResourceDisposer;
  */
 public final class SkinTextBitmap extends SkinText {
 
-	/**
-	 * 欠落記号の候補 (□, ▢, ☐, ■, ?)。順序が優先順位。
-	 * Missing-glyph marker candidates (□, ▢, ☐, ■, ?) in priority order.
-	 */
-	static final int[] MISSING_GLYPH_CANDIDATES = { 0x25a1, 0x25a2, 0x2610, 0x25a0, '?' };
-
 	private final SkinTextBitmapSource source;
 	private final BitmapFont.BitmapFontData fontData;
 	private final Array<TextureRegion> regions;
@@ -462,7 +456,7 @@ public final class SkinTextBitmap extends SkinText {
 			// 失敗した文字は欠落記号の複製で描くので、記号の版にも依存させる。
 			// Failed characters are drawn with a marker copy, so they also depend on the marker versions.
 			dependencies = (hasNegative ? java.util.stream.IntStream.concat(text.codePoints(),
-					java.util.Arrays.stream(MISSING_GLYPH_CANDIDATES)) : text.codePoints())
+					java.util.Arrays.stream(MissingGlyphMapper.MISSING_GLYPH_CANDIDATES)) : text.codePoints())
 					.distinct().toArray();
 			versions = new long[dependencies.length];
 			boolean missing = false;
@@ -611,7 +605,7 @@ public final class SkinTextBitmap extends SkinText {
 		}
 
 		private static boolean isMissingGlyphCandidate(int codePoint) {
-			for (int candidate : MISSING_GLYPH_CANDIDATES) {
+			for (int candidate : MissingGlyphMapper.MISSING_GLYPH_CANDIDATES) {
 				if (candidate == codePoint) return true;
 			}
 			return false;
@@ -788,7 +782,7 @@ public final class SkinTextBitmap extends SkinText {
 			 * Prepares the U+25A1 marker, then ?, and returns a copy re-targeted to codePoint.
 			 */
 			private Glyph copyMissingMarker(int codePoint) {
-				for (char marker : new char[] { '\u25A1', '?' }) {
+				for (char marker : MissingGlyphMapper.FALLBACK_MARKERS) {
 					if (codePoint == marker) continue;
 					missingGlyphs.ensureBmp(marker);
 					Glyph g = measurementFont.getData().getGlyph(marker);
@@ -1060,13 +1054,13 @@ public final class SkinTextBitmap extends SkinText {
 		 * Finds a missing-glyph marker (□ etc.) in the original font, then in fallback .fnt files, copied for mappedCodePoint.
 		 */
 		BitmapFont.Glyph findMissingGlyph(int mappedCodePoint) {
-			for (int candidate : MISSING_GLYPH_CANDIDATES) {
+			for (int candidate : MissingGlyphMapper.MISSING_GLYPH_CANDIDATES) {
 				BitmapFont.Glyph glyph = fontData.getGlyph((char) candidate);
 				if (glyph != null && hasRegion(glyph.page)) {
 					return copyGlyph(glyph, mappedCodePoint, 0, 0);
 				}
 			}
-			return findInFallbacks(MISSING_GLYPH_CANDIDATES, false, mappedCodePoint);
+			return findInFallbacks(MissingGlyphMapper.MISSING_GLYPH_CANDIDATES, false, mappedCodePoint);
 		}
 
 		/**

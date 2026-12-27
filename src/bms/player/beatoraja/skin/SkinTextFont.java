@@ -449,9 +449,6 @@ public final class SkinTextFont extends SkinText {
 
     private void clearSupplementaryGlyphs() {
         missingGlyphs.clearMappings();
-        if (session != null) {
-            session.resetSequence();
-        }
         missingGlyphs.bumpRevision();
     }
 

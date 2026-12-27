@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.badlogic.gdx.utils.Array;
+import bms.player.beatoraja.skin.BitmapFontLoader.BitmapFontDataCopy;
 import bms.player.beatoraja.skin.FontRenderRetirement.FontResourceDisposer;
 import java.util.HashMap;
 import java.util.Map;
@@ -185,11 +186,6 @@ final class FontSession {
         return font;
     }
 
-    void resetSequence() {
-        // 名前は共通の所有者のもの。借り手が PUA 対応を初期化しても採番をやり直してはならない。
-        // Names belong to the common owner and must never restart when a borrower resets its PUA map.
-    }
-
     long generation() { return generation; }
 
     /**
@@ -263,7 +259,8 @@ final class FontSession {
         if (!isLive()) throw new IllegalStateException("Retired font session");
         if (raster.bitmap == null || raster.bitmap.getWidth() == 0 || raster.bitmap.getRows() == 0) {
             // 空白文字または不可視グリフ（全角スペース等）の処理 / Handle whitespace or zero-bitmap invisible glyphs
-            BitmapFont.Glyph glyph = copyGlyph(raster.glyph, mappedCodePoint);
+            BitmapFont.Glyph glyph = BitmapFontDataCopy.copyGlyph(raster.glyph);
+            glyph.id = mappedCodePoint;
             glyph.page = 0;
             glyph.srcX = 0;
             glyph.srcY = 0;
@@ -287,7 +284,8 @@ final class FontSession {
             fallbackAtlas.notePacked();
             updateFallbackRegions();
 
-            BitmapFont.Glyph glyph = copyGlyph(raster.glyph, mappedCodePoint);
+            BitmapFont.Glyph glyph = BitmapFontDataCopy.copyGlyph(raster.glyph);
+            glyph.id = mappedCodePoint;
             glyph.page = fallbackPageOffset + page;
             glyph.srcX = packed.getX();
             glyph.srcY = packed.getY();
@@ -338,20 +336,6 @@ final class FontSession {
         } finally {
             pixmap.dispose();
         }
-    }
-
-    private static BitmapFont.Glyph copyGlyph(BitmapFont.Glyph source, int mappedCodePoint) {
-        BitmapFont.Glyph glyph = new BitmapFont.Glyph();
-        glyph.id = mappedCodePoint;
-        glyph.srcX = source.srcX;
-        glyph.srcY = source.srcY;
-        glyph.width = source.width;
-        glyph.height = source.height;
-        glyph.xoffset = source.xoffset;
-        glyph.yoffset = source.yoffset;
-        glyph.xadvance = source.xadvance;
-        glyph.page = source.page;
-        return glyph;
     }
 
     /** 解放順: フォント、ページテクスチャ、packer。ページテクスチャはそのページの Pixmap も解放する。 / Release order: font, page textures, packer. A page texture also releases its page pixmap. */
