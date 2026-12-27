@@ -197,15 +197,58 @@ public final class BitmapTextRunsTest {
         SkinTextImage.SkinTextImageSource source = new SkinTextImage.SkinTextImageSource(false);
         source.setSize(20);
         SkinTextImage text = new SkinTextImage(source);
-        text.region.set(0, 0, 400, 10);
-        text.setText("  ");
-        text.draw(null, 0, 0);
-        float before = imageTextWidth(text);
-        text.region.height = 30;
-        text.draw(null, 0, 0);
-        float after = imageTextWidth(text);
-        check(Math.abs(before - 2 * 0.35f * 10) < 1e-3f && Math.abs(after - 2 * 0.35f * 30) < 1e-3f,
-                "image text run widths follow an animated height without a text change");
+        try {
+            text.region.set(0, 0, 400, 10);
+            SkinText.CachedTextLayout cached = text.createCachedTextLayout("  ");
+            check(text.isCachedTextLayoutValid(cached), "cached image layout is valid at the height it was built for");
+            text.setText("  ");
+            text.draw(null, 0, 0);
+            float before = imageTextWidth(text);
+            text.region.height = 30;
+            check(!text.isCachedTextLayoutValid(cached), "cached image layout is invalid after a height change");
+            text.draw(null, 0, 0);
+            float after = imageTextWidth(text);
+            check(Math.abs(before - 2 * 0.35f * 10) < 1e-3f && Math.abs(after - 2 * 0.35f * 30) < 1e-3f,
+                    "image text run widths follow an animated height without a text change");
+        } finally {
+            text.dispose();
+        }
+    }
+
+    /**
+     * 画像文字の代替文字は画像文字の影に従う。影の指定がない LR2 画像フォントでは影なし(SkinTextFont の既定 2 を引き継がない)。
+     * Fallback characters in image text follow the image text's shadow: none for LR2 image fonts that set no shadow
+     * (SkinTextFont's default of 2 is not inherited).
+     */
+    private static void imageFallbackShadowFollowsImageText() {
+        SkinTextImage.SkinTextImageSource source = new SkinTextImage.SkinTextImageSource(false);
+        source.setSize(20);
+        SkinTextImage text = new SkinTextImage(source);
+        try {
+            SkinTextFont fallback = imageFallbackFont(text);
+            check(fallback != null && fallback.getShadowOffset().isZero(),
+                    "image text fallback has no shadow when the image text sets none");
+            text.setShadowOffset(new com.badlogic.gdx.math.Vector2(3, 3));
+            fallback = imageFallbackFont(text);
+            check(fallback.getShadowOffset().x == 3 && fallback.getShadowOffset().y == 3,
+                    "image text fallback copies the image text shadow");
+        } finally {
+            text.dispose();
+        }
+    }
+
+    /** 画像文字の代替 SkinTextFont を用意して返す(GL 不要)。 / Prepares and returns the image text's fallback SkinTextFont (no GL). */
+    private static SkinTextFont imageFallbackFont(SkinTextImage text) {
+        try {
+            var field = SkinTextImage.class.getDeclaredField("fallback");
+            field.setAccessible(true);
+            Object fallback = field.get(text);
+            var prepared = fallback.getClass().getDeclaredMethod("prepared");
+            prepared.setAccessible(true);
+            return (SkinTextFont) prepared.invoke(fallback);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private static float imageTextWidth(SkinTextImage text) {
@@ -276,6 +319,7 @@ public final class BitmapTextRunsTest {
         sharedGlobalSource();
         idleGlobalAtlases();
         imageRunsFollowHeight();
+        imageFallbackShadowFollowsImageText();
         bitmapActiveAtlasBounded(args.length == 0 ? "font/VL-Gothic-Regular.ttf" : args[0]);
         fallbackFormatSplit();
         System.out.println("CHECKS=" + checks + " FAILURES=0 SCOPE=CPU_LAYOUT_NO_GL");
