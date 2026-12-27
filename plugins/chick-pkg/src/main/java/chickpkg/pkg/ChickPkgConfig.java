@@ -322,6 +322,13 @@ public final class ChickPkgConfig {
 
     /** Appends synced chart paths for subsequent --stdio library/added delivery. */
     public static void appendPendingAddedCharts(Path dataDir, List<Path> charts) throws IOException {
+        try (java.io.Closeable lock = acquireDataLock(dataDir)) {
+            appendPendingAddedChartsLocked(dataDir, charts);
+        }
+    }
+
+    /** Caller holds the data lock for the entire append. */
+    static void appendPendingAddedChartsLocked(Path dataDir, List<Path> charts) throws IOException {
         if (charts == null || charts.isEmpty()) return;
         Files.createDirectories(dataDir);
         Path outbox = dataDir.resolve("pending-added.jsonl");

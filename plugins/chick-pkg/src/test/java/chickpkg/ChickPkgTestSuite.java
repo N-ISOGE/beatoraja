@@ -49,6 +49,7 @@ public final class ChickPkgTestSuite {
         run("ChickPkgManifest schema v1, org_md5 string/array, limits", ChickPkgTestSuite::testManifest);
         run("ThreeWayDiff OSTree rules (normal, H1==H2 user edit, .orig, preserve, deleted BGA, case rename)", ChickPkgTestSuite::testThreeWayDiff);
         run("WalUpdater 4-stage WAL commit, file+state rollback (<COMMITTED), malicious journal refusal", ChickPkgTestSuite::testWalUpdater);
+        run("Append collision, rollback and numbered backups", ChickPkgTestSuite::testAppendCommit);
         run("StdioDaemon protocol v1 initialize, download, BOM bmson diff, append mismatch rollback, library/added 1MiB chunking", ChickPkgTestSuite::testStdioDaemon);
         run("JSON subscription sync, offline cache and unpin", ChickPkgTestSuite::testPackageServiceSync);
         System.out.println("ALL TESTS PASSED (" + passed + " groups)");
@@ -129,8 +130,10 @@ public final class ChickPkgTestSuite {
             expectIOException("Environment variable " + cfg.authTokenEnv + " is not set",
                     () -> new PackageService(data, data).openKubo(missingEnvCfg));
             cfg.authTokenEnv = "";
+            ChickPkgConfig.appendPendingAddedCharts(data, List.of(data.resolve("song.bms")));
             try (var lock = ChickPkgConfig.acquireDataLock(data)) {
-                ChickPkgConfig.appendPendingAddedCharts(data, List.of(data.resolve("song.bms")));
+                expectIOException("already in progress in this JVM",
+                        () -> ChickPkgConfig.appendPendingAddedCharts(data, List.of(data.resolve("blocked.bms"))));
                 expectIOException("already in progress in this JVM", () -> ChickPkgConfig.drainPendingAddedCharts(data));
             }
             check(ChickPkgConfig.drainPendingAddedCharts(data).equals(List.of(data.resolve("song.bms"))), "pending retained");
@@ -171,6 +174,16 @@ public final class ChickPkgTestSuite {
                     && scan.files().get("group/sub/song/movie.png").category() == ChickPkgManifest.Category.OTHER, "video-only stem fallback");
             check(scan.files().get("docs/movie.mp4").category() != bga, "non-song");
             check(scan.files().get("group/sub/song/cover.png").category() != bga, "stage protected");
+            Path clips = Files.createDirectory(song.resolve("clips"));
+            for (String name : List.of("one", "two", "invalid")) Files.writeString(clips.resolve(name + ".mp4"), name);
+            Files.writeString(song.resolve("stage.mp4"), "stage");
+            Files.writeString(song.resolve("mac.bms"), "#BMP01\t clips/one.mp4  \r#videoFile clips/two.mp4\r"
+                    + "#BMPé1 clips/invalid.mp4\r#BMP02 " + " ".repeat(8192) + "\r#STAGEFILE stage.mp4 \r");
+            var mac = BgaClassifier.scanLocalPackage(root).files();
+            check(mac.get("group/sub/song/clips/one.mp4").category() == bga
+                    && mac.get("group/sub/song/clips/two.mp4").category() == bga
+                    && mac.get("group/sub/song/clips/invalid.mp4").category() != bga
+                    && mac.get("group/sub/song/stage.mp4").category() != bga, "CR-only BMS headers");
             check(scan.files().get("extra.png").category() == bga && scan.files().get("readme.txt").preserve(), "globs");
             Files.writeString(root.resolve("chick-pkg.toml"), "preserve_stagefile=false\n" + META);
             check(BgaClassifier.scanLocalPackage(root).files().get("group/sub/song/cover.png").category() == ChickPkgManifest.Category.OTHER,
@@ -246,6 +259,15 @@ public final class ChickPkgTestSuite {
         Path root = Files.createTempDirectory("signing");
         try {
             var publisher = ChickPkgKeyStore.generateKey(root, "publisher", ChickPkgToml.KeyScope.publisher);
+            if (Files.getFileStore(root).supportsFileAttributeView("posix")) {
+                check(Files.getPosixFilePermissions(root.resolve("keys/publisher.json")).equals(
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")), "private key permissions");
+                var restrict = ChickPkgKeyStore.class.getDeclaredMethod("restrictPermissionsBestEffort", Path.class);
+                restrict.setAccessible(true);
+                var error = expectThrows(java.lang.reflect.InvocationTargetException.class, "chmod failure",
+                        () -> restrict.invoke(null, root.resolve("missing")));
+                check(error.getCause() instanceof IOException, "chmod I/O errors propagate");
+            }
             var key = ChickPkgKeyStore.generateKey(root, "child", ChickPkgToml.KeyScope.package_scope);
             check(key.ipnsId().startsWith("k51") && Arrays.equals(ChickPkgKeyStore.rawPublicKeyFromIpnsId(key.ipnsId()),
                     Base64.getDecoder().decode(key.publicKeyB64())), "Ed25519 IPNS round trip");
@@ -675,6 +697,14 @@ public final class ChickPkgTestSuite {
     }
 
     private static void testRpcEndpoints() throws Exception {
+        var resolve = KuboClient.class.getDeclaredMethod("resolveApiUri", URI.class, String.class);
+        resolve.setAccessible(true);
+        String api = "api/v0/cat?arg=a%2Fb%20c%25&other=x+y";
+        for (String prefix : List.of("https://host/ipfs-api", "https://host:8443/ipfs%20api")) {
+            URI expected = URI.create(prefix + "/" + api);
+            check(expected.equals(resolve.invoke(null, URI.create(prefix), "/" + api)), "raw API path and query");
+            check(expected.equals(resolve.invoke(null, URI.create(prefix + "/"), api)), "trailing slash on endpoint");
+        }
         var service = new PackageService(Path.of("."), Path.of("."));
         var automatic = ChickPkgConfig.fromMap(MiniToml.parse("[kubo]\nrpc_url='   '"));
         check(automatic.localNodeOnly && KuboClient.isLoopbackUri(URI.create(automatic.kuboEndpoint)),
@@ -977,6 +1007,11 @@ public final class ChickPkgTestSuite {
                     check(Files.readString(normalUpdater.journalFile()).contains("RECOVERY_PENDING"), "recovery marker");
                 }
             }
+            Path backup = ipfsRoot.resolve(".staging-PackOne/rollback/s/a.bms");
+            Path saved = Files.move(backup, root.resolve("saved-backup"));
+            expectIOException("Missing or invalid rollback backup:", normalUpdater::recoverIfNeeded);
+            check(Files.isRegularFile(normalUpdater.journalFile()), "missing backup retains journal");
+            Files.move(saved, backup);
             // Recover -> must roll back BOTH files AND state.json lastCid back to v1!
             check(normalUpdater.recoverIfNeeded(), "recovery ran");
             check(contentV1.equals(Files.readString(ipfsRoot.resolve("PackOne/s/a.bms"))), "rolled back to v1");
@@ -1013,6 +1048,56 @@ public final class ChickPkgTestSuite {
             expectThrows(IOException.class, "malicious journal refused", normalUpdater::recoverIfNeeded);
             check("safe".equals(Files.readString(outsideVictim)), "outside file untouched");
             Files.deleteIfExists(normalUpdater.journalFile());
+        } finally {
+            server.stop(0);
+            WalUpdater.deleteTree(root);
+        }
+    }
+
+    private static void testAppendCommit() throws Exception {
+        String chart = "#TITLE Added\n";
+        HttpServer server = startContentServer(Map.of(ROOT_CID + "/first.bms", chart, ROOT_CID + "/second.txt", "new"),
+                Map.of(ROOT_CID, List.of(Map.of("Name", "first.bms", "Hash", ROOT_CID, "Type", 2),
+                        Map.of("Name", "second.txt", "Hash", ROOT_CID, "Type", 2))));
+        Path root = Files.createTempDirectory("append");
+        try {
+            Path data = root.resolve("data");
+            var cfg = new ChickPkgConfig();
+            cfg.kuboEndpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+            cfg.preserveOrig = false;
+            cfg.save(data);
+            Path base = Files.createDirectories(cfg.resolveIpfsRoot(root).resolve("base"));
+            Files.writeString(base.resolve("parent.bms"), "parent");
+            Path first = base.resolve("first.bms");
+            Path second = Files.writeString(base.resolve("second.txt"), "old");
+            var record = new ChickPkgConfig.State.PackageRecord();
+            record.id = record.name = "base";
+            record.chartHashIndex.put("md5:" + md5("parent"), "parent.bms");
+            var state = new ChickPkgConfig.State();
+            state.packages.put(record.id, record);
+            state.save(data);
+            TestBody append = () -> new PackageService(data, root).downloadByRequest(
+                    sha256(chart), null, null, ROOT_CID, List.of(md5("parent")), null, null);
+            expectIOException("Refusing to overwrite existing file", append);
+            check(Files.notExists(first) && Files.readString(second).equals("old"), "late collision leaves base intact");
+
+            cfg.preserveOrig = true;
+            cfg.save(data);
+            append.run();
+            check(Files.readString(first).equals(chart) && Files.readString(second).equals("new"), "append committed");
+            Files.writeString(first, "edited");
+            if (File.separatorChar == '\\') {
+                try (var lock = java.nio.channels.FileChannel.open(second, StandardOpenOption.READ,
+                        com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE)) {
+                    expectThrows(IOException.class, "second move blocked", append);
+                    check(Files.readString(first).equals("edited") && Files.notExists(base.resolve("first.bms.orig")),
+                            "rollback restores earlier target and removes temporary backup");
+                }
+            }
+            append.run();
+            check(Files.readString(base.resolve("second.txt.orig")).equals("old")
+                    && Files.readString(base.resolve("second.txt.orig.1")).equals("new")
+                    && Files.readString(base.resolve("first.bms.orig")).equals("edited"), "numbered append backups");
         } finally {
             server.stop(0);
             WalUpdater.deleteTree(root);
@@ -1187,11 +1272,15 @@ public final class ChickPkgTestSuite {
             PackageService svc = new PackageService(dataDir, gameDir);
             List<PackageService.SyncSummary> s1 = svc.syncSubscriptions("sub1", null, null);
             check(s1.size() == 1 && !s1.get(0).upToDate() && s1.get(0).downloadedFiles() == 1, "initial sync downloaded 1");
+            check(ChickPkgConfig.drainPendingAddedCharts(dataDir).equals(s1.get(0).addedCharts())
+                    && !s1.get(0).addedCharts().isEmpty(), "sync appends under its existing lock");
 
             // DNSLink failure keeps cached lastCid cleanly
             failResolve.set(true);
             List<PackageService.SyncSummary> s2 = svc.syncSubscriptions("sub1", null, null);
             check(s2.get(0).upToDate() && cidV1.equals(s2.get(0).resolvedCid()), "offline fallback keeps cached CID");
+            check(ChickPkgConfig.State.load(dataDir).packages.get("sub1").lifecycle
+                    == ChickPkgConfig.PackageLifecycle.INSTALLED, "cached fallback retains installed lifecycle");
 
             svc.unpinSubscription("sub1");
             ChickPkgConfig.State st = ChickPkgConfig.State.load(dataDir);

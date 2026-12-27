@@ -323,8 +323,9 @@ public final class KuboClient implements AutoCloseable {
     }
 
     public String keyImportPkcs8Pem(String keyName, String pemText) throws IOException {
-        if (!isLoopbackUri(endpoint) && (!"https".equalsIgnoreCase(endpoint.getScheme()) || bearerToken.isEmpty()))
-            throw new IOException("Refusing private-key import over non-loopback endpoint without authenticated HTTPS: " + endpoint);
+        URI ep = Objects.requireNonNull(this.endpoint, "endpoint");
+        if (!isLoopbackUri(ep) && (!"https".equalsIgnoreCase(ep.getScheme()) || bearerToken.isEmpty()))
+            throw new IOException("Refusing private-key import over non-loopback endpoint without authenticated HTTPS: " + ep);
         String boundary = "chickpkg-" + UUID.randomUUID();
         String body = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"key.pem\"\r\n"
                 + "Content-Type: application/octet-stream\r\n\r\n" + pemText + "\r\n--" + boundary + "--\r\n";
@@ -579,8 +580,17 @@ public final class KuboClient implements AutoCloseable {
         pinUpdateSafe(oldCid, newCid, false);
     }
 
+    static URI resolveApiUri(URI baseEndpoint, String apiPathAndQuery) {
+        String prefix = baseEndpoint.getRawPath();
+        int end = prefix.length();
+        while (end > 0 && prefix.charAt(end - 1) == '/') end--;
+        String suffix = apiPathAndQuery.startsWith("/") ? apiPathAndQuery : "/" + apiPathAndQuery;
+        return URI.create(baseEndpoint.getScheme() + "://" + baseEndpoint.getRawAuthority()
+                + prefix.substring(0, end) + suffix);
+    }
+
     private HttpRequest buildPost(String pathAndQuery, Duration timeout) {
-        HttpRequest.Builder b = HttpRequest.newBuilder(endpoint.resolve(pathAndQuery))
+        HttpRequest.Builder b = HttpRequest.newBuilder(resolveApiUri(endpoint, pathAndQuery))
                 .timeout(timeout)
                 .POST(HttpRequest.BodyPublishers.noBody());
         if (!bearerToken.isEmpty()) b.header("Authorization", "Bearer " + bearerToken);

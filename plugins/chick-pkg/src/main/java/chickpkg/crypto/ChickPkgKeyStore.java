@@ -323,11 +323,11 @@ public final class ChickPkgKeyStore {
         return Arrays.copyOfRange(x509, x509.length - 32, x509.length);
     }
 
-    private static void restrictPermissionsBestEffort(Path file) {
+    private static void restrictPermissionsBestEffort(Path file) throws IOException {
         try {
             Files.setPosixFilePermissions(file, EnumSet.of(
                     PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
-        } catch (UnsupportedOperationException | IOException ignored) {
+        } catch (UnsupportedOperationException ignored) {
             // Non-POSIX filesystem (Windows); keystore resides under user-profile dataDir
         }
     }

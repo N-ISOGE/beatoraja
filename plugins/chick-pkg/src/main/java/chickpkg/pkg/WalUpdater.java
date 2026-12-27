@@ -113,7 +113,20 @@ public final class WalUpdater {
             return true;
         }
 
-        // Rollback (< COMMITTED): remove planned createdTargets, restore all backups, restore state.json snapshot
+        // Validate all rollback sources before removing any installed files.
+        Map<Path, Path> restores = new LinkedHashMap<>();
+        List<Object> backupRels = MiniJson.asList(j, "backups");
+        if (backupRels != null) {
+            for (Object item : backupRels) {
+                if (!(item instanceof String rel)) throw new IOException("Invalid backups entry in tx.journal");
+                Path target = PathSafety.resolveContained(packageDir, rel);
+                Path backup = PathSafety.resolveContained(rollbackDir, rel);
+                if (!Files.isRegularFile(backup, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("Missing or invalid rollback backup: " + backup);
+                }
+                restores.put(target, backup);
+            }
+        }
         List<Object> createdRels = MiniJson.asList(j, "createdTargets");
         if (createdRels != null) {
             for (Object item : createdRels) {
@@ -122,17 +135,11 @@ public final class WalUpdater {
                 ChickPkgConfig.deleteWithBackoff(target);
             }
         }
-        List<Object> backupRels = MiniJson.asList(j, "backups");
-        if (backupRels != null) {
-            for (Object item : backupRels) {
-                if (!(item instanceof String rel)) throw new IOException("Invalid backups entry in tx.journal");
-                Path target = PathSafety.resolveContained(packageDir, rel);
-                Path backup = PathSafety.resolveContained(rollbackDir, rel);
-                if (Files.isRegularFile(backup, LinkOption.NOFOLLOW_LINKS)) {
-                    Files.createDirectories(target.getParent());
-                    ChickPkgConfig.moveWithBackoff(backup, target);
-                }
-            }
+        for (var restore : restores.entrySet()) {
+            Path target = restore.getKey();
+            Files.createDirectories(target.getParent());
+            // Retain the source in case a later restore fails and recovery is retried.
+            ChickPkgConfig.copyWithBackoff(restore.getValue(), target);
         }
 
         // Restore previous state.json entry if it had been mutated
@@ -442,14 +449,14 @@ public final class WalUpdater {
         if (cancel != null) cancel.throwIfCancelled();
     }
 
-    private static Path nextOrigPath(Path target) {
+    static Path nextOrigPath(Path target) throws IOException {
         Path direct = target.resolveSibling(target.getFileName() + ".orig");
         if (!Files.exists(direct, LinkOption.NOFOLLOW_LINKS)) return direct;
         for (int i = 1; i <= 999; i++) {
             Path candidate = target.resolveSibling(target.getFileName() + ".orig." + i);
             if (!Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) return candidate;
         }
-        return direct;
+        throw new IOException("No available backup path for " + target);
     }
 
     public static void deleteTree(Path dir) throws IOException {

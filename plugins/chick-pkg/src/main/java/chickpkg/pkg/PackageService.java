@@ -135,7 +135,7 @@ public final class PackageService {
                 }
             }
             if (!allAddedCharts.isEmpty()) {
-                ChickPkgConfig.appendPendingAddedCharts(dataDir, allAddedCharts);
+                ChickPkgConfig.appendPendingAddedChartsLocked(dataDir, allAddedCharts);
             }
             return results;
         } catch (IOException e) {
@@ -165,7 +165,6 @@ public final class PackageService {
             rec = ChickPkgConfig.State.PackageRecord.fromMap(sub.id(), rec.toMap());
         }
         rec.address = sub.source();
-        rec.lifecycle = ChickPkgConfig.PackageLifecycle.SYNCING;
         KuboClient.ParsedAddress parsed = KuboClient.parseAddress(sub.source());
         String resolvedCid;
         List<String> extraWarnings = new ArrayList<>();
@@ -183,6 +182,7 @@ public final class PackageService {
             }
         }
 
+        rec.lifecycle = ChickPkgConfig.PackageLifecycle.SYNCING;
         // Older state omitted excluded files, so refresh the manifest when that information is absent.
         boolean same = resolvedCid.equals(rec.lastCid) && !rec.files.isEmpty();
         ChickPkgManifest manifest;
@@ -344,7 +344,7 @@ public final class PackageService {
     /**
      * Stages an entire appendIpfs diff (single file or nested directory) in an isolated staging dir,
      * verifies the requested chart hash BEFORE touching baseDir, backs up colliding files to .orig if enabled,
-     * and moves staged files into baseDir atomically.
+     * and rolls back earlier moves if the commit fails.
      */
     private List<Path> stageAndCommitAppendIpfs(
             KuboClient kubo,
@@ -407,26 +407,86 @@ public final class PackageService {
                 throw new NotFoundException("appendIpfs payload did not contain requested chart hash");
             }
 
-            // Commit staged files into baseDir (never overwrite without .orig backup)
-            List<Path> placedCharts = new ArrayList<>();
-            for (var e : stagedRelToFile.entrySet()) {
-                Path target = PathSafety.resolveContained(baseDir, e.getKey());
-                Files.createDirectories(target.getParent());
-                if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
-                    if (!preserveOrig) {
-                        throw new PolicyRefusedException("Refusing to overwrite existing file in base folder: " + e.getKey());
-                    }
-                    Path orig = target.resolveSibling(target.getFileName() + ".orig");
-                    ChickPkgConfig.copyWithBackoff(target, orig);
-                }
-                ChickPkgConfig.moveWithBackoff(e.getValue(), target);
-                if (PathSafety.isChartPath(e.getKey())) {
-                    placedCharts.add(target.toAbsolutePath().normalize());
-                }
-            }
-            return placedCharts;
+            return commitAppend(baseDir, stagedRelToFile, preserveOrig);
         } finally {
             WalUpdater.deleteTree(stagingDir);
+        }
+    }
+
+    private record AppendMove(Path staged, Path target, Path backup) {}
+
+    @FunctionalInterface
+    private interface UndoAppend {
+        void run() throws IOException;
+    }
+
+    private static List<Path> commitAppend(Path baseDir, Map<String, Path> staged, boolean preserveOrig)
+            throws IOException {
+        List<AppendMove> moves = new ArrayList<>();
+        List<Path> charts = new ArrayList<>();
+        Set<Path> backups = new HashSet<>();
+        Set<Path> directories = new LinkedHashSet<>();
+        for (var entry : staged.entrySet()) {
+            Path target = PathSafety.resolveContained(baseDir, entry.getKey());
+            collectMissingParents(target.getParent(), directories);
+            Path backup = null;
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                if (!preserveOrig || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new PolicyRefusedException("Refusing to overwrite existing file in base folder: " + entry.getKey());
+                }
+                backup = WalUpdater.nextOrigPath(target);
+                backups.add(backup);
+            }
+            moves.add(new AppendMove(entry.getValue(), target, backup));
+            if (PathSafety.isChartPath(entry.getKey())) charts.add(target.toAbsolutePath().normalize());
+        }
+
+        for (AppendMove move : moves) {
+            if (backups.contains(move.target()) || (move.backup() != null && directories.contains(move.backup()))) {
+                throw new IOException("Append conflicts with backup: " + move.target());
+            }
+        }
+        applyAppend(moves, directories);
+        return charts;
+    }
+
+    private static void collectMissingParents(Path parent, Set<Path> directories) throws IOException {
+        Deque<Path> missing = new ArrayDeque<>();
+        while (!directories.contains(parent) && Files.notExists(parent, LinkOption.NOFOLLOW_LINKS)) {
+            missing.push(parent);
+            parent = parent.getParent();
+        }
+        if (!directories.contains(parent) && !Files.isDirectory(parent, LinkOption.NOFOLLOW_LINKS)) {
+            throw new NotDirectoryException(parent.toString());
+        }
+        directories.addAll(missing);
+    }
+
+    private static void applyAppend(List<AppendMove> moves, Set<Path> directories) throws IOException {
+        Deque<UndoAppend> undo = new ArrayDeque<>();
+        try {
+            for (Path dir : directories) {
+                Files.createDirectory(dir);
+                undo.push(() -> ChickPkgConfig.deleteWithBackoff(dir));
+            }
+            for (AppendMove move : moves) {
+                Path target = move.target();
+                if (move.backup() != null) {
+                    Files.move(target, move.backup());
+                    undo.push(() -> ChickPkgConfig.moveWithBackoff(move.backup(), target));
+                }
+                Files.move(move.staged(), target);
+                if (move.backup() == null) undo.push(() -> ChickPkgConfig.deleteWithBackoff(target));
+            }
+        } catch (IOException | RuntimeException failure) {
+            for (UndoAppend action : undo) {
+                try {
+                    action.run();
+                } catch (IOException | RuntimeException rollback) {
+                    failure.addSuppressed(rollback);
+                }
+            }
+            throw failure;
         }
     }
 
@@ -624,6 +684,8 @@ public final class PackageService {
         return false;
     }
 
+    /** MD5 is strictly a legacy non-cryptographic BMS chart-table lookup key, never used for package integrity or signing. */
+    @SuppressWarnings("java:S4790")
     public static String md5OfFile(Path file) {
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");
@@ -641,21 +703,16 @@ public final class PackageService {
     private static boolean matchesChartHash(Path file, String sha256, String md5) {
         try {
             if (Files.size(file) > MAX_CHART_BYTES) return false;
+            if (sha256 == null || sha256.isBlank()) {
+                return md5 != null && md5.equalsIgnoreCase(md5OfFile(file));
+            }
             MessageDigest s256 = MessageDigest.getInstance("SHA-256");
-            MessageDigest m5 = MessageDigest.getInstance("MD5");
             byte[] buf = new byte[64 * 1024];
             try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
                 int n;
-                while ((n = in.read(buf)) > 0) {
-                    s256.update(buf, 0, n);
-                    m5.update(buf, 0, n);
-                }
+                while ((n = in.read(buf)) > 0) s256.update(buf, 0, n);
             }
-            HexFormat hex = HexFormat.of();
-            if (sha256 != null && !sha256.isBlank()) {
-                return sha256.equalsIgnoreCase(hex.formatHex(s256.digest()));
-            }
-            return md5 != null && md5.equalsIgnoreCase(hex.formatHex(m5.digest()));
+            return sha256.equalsIgnoreCase(HexFormat.of().formatHex(s256.digest()));
         } catch (IOException | NoSuchAlgorithmException e) {
             return false;
         }

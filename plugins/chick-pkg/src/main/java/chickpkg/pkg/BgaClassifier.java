@@ -11,8 +11,6 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 3-layer BGA classifier & arbitrary folder-tree scanner:
@@ -41,9 +39,6 @@ public final class BgaClassifier {
     );
 
     private static final Charset CP932 = Charset.forName("MS932");
-    private static final Pattern BMS_BMP = Pattern.compile("(?i)^#BMP[0-9A-Z]{2}\\s+(.+)$");
-    private static final Pattern BMS_VIDEOFILE = Pattern.compile("(?i)^#VIDEOFILE\\s+(.+)$");
-    private static final Pattern BMS_STAGE_KEEP = Pattern.compile("(?i)^#(STAGEFILE|BANNER|BACKBMP)\\s+(.+)$");
 
     public record ClassifiedPackage(
             ChickPkgToml metadata,
@@ -107,18 +102,7 @@ public final class BgaClassifier {
         walkRespectingNestedPackages(root, root, meta.absorbNested, declaredSubPaths,
                 rawRelPaths, excludedSubPackages, ignoredPaths);
 
-        List<PathMatcher> ignoreMatchers = compileGlobs(meta.ignorePatterns);
-        List<String> activeRelPaths = new ArrayList<>();
-        for (String rel : rawRelPaths) {
-            if (isDefaultIgnoredPath(rel) || (!rel.equals(ChickPkgToml.FILE_NAME) && matchesAny(Path.of(rel), ignoreMatchers))) {
-                ignoredPaths.add(rel);
-                continue;
-            }
-            activeRelPaths.add(rel);
-        }
-        PathSafety.checkCaseCollisions(activeRelPaths);
-
-        return classify(meta, activeRelPaths, excludedSubPackages, ignoredPaths, root,
+        return classify(meta, rawRelPaths, excludedSubPackages, ignoredPaths, root,
                 rel -> Files.readAllBytes(PathSafety.resolveContained(root, rel)));
     }
 
@@ -144,6 +128,7 @@ public final class BgaClassifier {
                 filteredPaths.add(rel);
             }
         }
+        PathSafety.checkCaseCollisions(filteredPaths);
 
         // 2. Reverse-trace all leaf song directories from chart files (.bms/.bme/.bml/.pms/.bmson)
         Map<String, List<String>> dirToFiles = new LinkedHashMap<>();
@@ -328,26 +313,31 @@ public final class BgaClassifier {
     ) throws IOException {
         String text = decodeUtf8OrCp932(chartFile);
         if (text.startsWith("\uFEFF")) text = text.substring(1);
-        for (String rawLine : text.split("\\r?\\n")) {
-            String line = rawLine.trim();
+        for (var lines = text.lines().iterator(); lines.hasNext();) {
+            String line = lines.next().strip();
             if (!line.startsWith("#")) continue;
-            // Parse all lines regardless of #RANDOM/#IF nesting so multi-branch stagefiles are preserved
-            Matcher mStage = BMS_STAGE_KEEP.matcher(line);
-            if (mStage.matches()) {
-                String ref = normalizeLocalRef(mStage.group(2));
+            int split = 1;
+            while (split < line.length() && !Character.isWhitespace(line.charAt(split))) split++;
+            if (split == line.length()) continue;
+            String header = line.substring(0, split);
+            String value = line.substring(split).stripLeading();
+            if (header.equalsIgnoreCase("#STAGEFILE") || header.equalsIgnoreCase("#BANNER")
+                    || header.equalsIgnoreCase("#BACKBMP")) {
+                String ref = normalizeLocalRef(value);
                 if (ref != null) stageKeepLower.add(ref.toLowerCase(Locale.ROOT));
-                continue;
-            }
-            Matcher mBmp = BMS_BMP.matcher(line);
-            if (mBmp.matches()) {
-                addBgaRef(mBmp.group(1), exactLower, stemsLower);
-                continue;
-            }
-            Matcher mVid = BMS_VIDEOFILE.matcher(line);
-            if (mVid.matches()) {
-                addBgaRef(mVid.group(1), exactLower, stemsLower);
+            } else if (header.equalsIgnoreCase("#VIDEOFILE") || isBmpHeader(header)) {
+                addBgaRef(value, exactLower, stemsLower);
             }
         }
+    }
+
+    private static boolean isBmpHeader(String header) {
+        return header.length() == 6 && header.regionMatches(true, 0, "#BMP", 0, 4)
+                && isAsciiAlphanumeric(header.charAt(4)) && isAsciiAlphanumeric(header.charAt(5));
+    }
+
+    private static boolean isAsciiAlphanumeric(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
     }
 
     private static void parseBmsonBgaHeaders(
