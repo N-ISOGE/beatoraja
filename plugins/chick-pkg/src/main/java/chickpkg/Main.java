@@ -143,11 +143,20 @@ public final class Main {
             }
             case "key-import-kubo" -> {
                 var key = ChickPkgKeyStore.loadKey(dataDir, options.get("--name"));
+                boolean alreadyPresent = false;
                 try (var kubo = svc.openKubo()) {
-                    String id = kubo.keyImportPkcs8Pem(key.name(), ChickPkgKeyStore.toPkcs8Pem(key));
-                    if (!key.ipnsId().equals(id)) throw new IOException("Imported Kubo key ID mismatch");
+                    String existing = kubo.keyList().get(key.name());
+                    if (key.ipnsId().equals(existing)) {
+                        alreadyPresent = true;
+                    } else if (existing != null) {
+                        throw new IOException("Kubo already has a different key named '" + key.name() + "'");
+                    } else {
+                        String id = kubo.keyImportPkcs8Pem(key.name(), ChickPkgKeyStore.toPkcs8Pem(key));
+                        if (!key.ipnsId().equals(id)) throw new IOException("Imported Kubo key ID mismatch");
+                    }
                 }
                 resp.put("ok", true);
+                resp.put("already_present", alreadyPresent);
                 resp.putAll(key.toPublicMap());
             }
             case "meta-get" -> {

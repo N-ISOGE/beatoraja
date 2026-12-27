@@ -531,6 +531,8 @@ public final class ChickPkgTestSuite {
             var imported = cli(root, 0, "key-import-kubo", "--name", "restore");
             check(present.get() && key.ipnsId().equals(MiniJson.parseObject(imported).get("ipns_id"))
                     && !imported.contains(key.privateKeyPkcs8B64()), "CLI import");
+            var reimported = cli(root, 0, "key-import-kubo", "--name", "restore");
+            check(Boolean.TRUE.equals(MiniJson.parseObject(reimported).get("already_present")), "CLI re-import idempotent");
             try (var client = new PackageService(root, root).openKubo(cfg)) {
                 check("DEGRADED".equals(client.healthCheck().get("nodeState")), "unauthorized diagnostic");
                 client.keyRemove("restore");

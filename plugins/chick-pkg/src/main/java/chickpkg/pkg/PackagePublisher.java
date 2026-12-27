@@ -83,7 +83,11 @@ public final class PackagePublisher {
             String ipnsId = key.ipnsId();
             if (publishIpns) {
                 token.throwIfCancelled();
-                if (!ipnsId.equals(kubo.keyList().get(key.name()))) {
+                String existing = kubo.keyList().get(key.name());
+                if (existing != null && !ipnsId.equals(existing)) {
+                    throw new IOException("Kubo already has a different key named '" + key.name() + "'");
+                }
+                if (existing == null) {
                     token.throwIfCancelled();
                     String imported = kubo.keyImportPkcs8Pem(key.name(), ChickPkgKeyStore.toPkcs8Pem(key));
                     if (!ipnsId.equals(imported)) throw new IOException("Imported Kubo key ID mismatch");
