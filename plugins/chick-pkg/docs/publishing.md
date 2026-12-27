@@ -92,7 +92,9 @@ Back up `<dataDir>/keys/`. Losing a key means subscribers cannot verify further 
 
 ## 3. Add to IPFS with a Deterministic Profile (`unixfs-v1-2025`)
 
-Use the IPIP-0499 `unixfs-v1-2025` profile (CIDv1, 1 MiB fixed chunks, raw leaves, balanced width 1024, HAMT sharding > 256 KiB) so unchanged assets keep identical CIDs across revisions:
+When publishing through the launcher's External Tools panel or `--cli publish`, `chick-pkg` streams files directly to Kubo's `/api/v0/add` with `cid-version=1`, `raw-leaves=true`, `chunker=size-1048576`, `wrap-with-directory=true`, and `pin=true`, then links the resulting root CID under Kubo MFS at `/chick-pkg/<package name>` (best-effort, zero extra disk blocks) so the published pack is immediately visible in IPFS Desktop's **Files** tab.
+
+Use the IPIP-0499 `unixfs-v1-2025` profile (CIDv1, 1 MiB fixed chunks, raw leaves, balanced width 1024, HAMT sharding > 256 KiB) when running `ipfs` directly so unchanged assets keep identical CIDs across revisions:
 
 ```bash
 ipfs add -r --profile=unixfs-v1-2025 "<dir>"

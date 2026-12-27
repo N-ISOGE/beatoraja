@@ -440,6 +440,35 @@ public final class KuboClient implements AutoCloseable {
         return name;
     }
 
+    /**
+     * Exposes a pinned root CID under Kubo MFS (e.g. {@code /chick-pkg/<name>}) so it appears immediately
+     * in IPFS Desktop's Files tab without duplicating any stored blocks.
+     */
+    public String mfsLink(String mfsDir, String entryName, String cid) throws IOException {
+        if (!isValidCid(cid)) throw new IOException("Invalid CID for MFS link: " + cid);
+        String safeEntry = PathSafety.validatePackageName(entryName);
+        String dir = mfsDir == null || mfsDir.isBlank() ? "/chick-pkg" : mfsDir.trim();
+        if (!dir.startsWith("/")) dir = "/" + dir;
+        while (dir.length() > 1 && dir.endsWith("/")) dir = dir.substring(0, dir.length() - 1);
+        String target = "/".equals(dir) ? "/" + safeEntry : dir + "/" + safeEntry;
+
+        var mkdir = sendRaw(buildPost("/api/v0/files/mkdir?arg=" + enc(dir) + "&parents=true", controlTimeout));
+        if (mkdir.statusCode() != 200) {
+            throw new IOException("Kubo files/mkdir failed: HTTP " + mkdir.statusCode() + " " + truncate(mkdir.body()));
+        }
+        var rm = sendRaw(buildPost("/api/v0/files/rm?arg=" + enc(target) + "&recursive=true", controlTimeout));
+        String rmMsg = rm.body() == null ? "" : rm.body().toLowerCase(Locale.ROOT);
+        if (rm.statusCode() != 200 && rm.statusCode() != 404
+                && !(rm.statusCode() == 500 && (rmMsg.contains("does not exist") || rmMsg.contains("not found")))) {
+            throw new IOException("Kubo files/rm failed: HTTP " + rm.statusCode() + " " + truncate(rm.body()));
+        }
+        var cp = sendRaw(buildPost("/api/v0/files/cp?arg=" + enc("/ipfs/" + cid) + "&arg=" + enc(target), controlTimeout));
+        if (cp.statusCode() != 200) {
+            throw new IOException("Kubo files/cp failed: HTTP " + cp.statusCode() + " " + truncate(cp.body()));
+        }
+        return target;
+    }
+
     public void keyRemove(String keyName) throws IOException {
         var res = sendRaw(buildPost("/api/v0/key/rm?arg=" + enc(keyName), controlTimeout));
         String msg = res.body().toLowerCase(Locale.ROOT);

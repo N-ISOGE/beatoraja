@@ -13,14 +13,25 @@ import java.util.*;
 import java.util.function.Consumer;
 
 public final class PackagePublisher {
+    public static final String DEFAULT_MFS_DIR = "/chick-pkg";
+
     private PackagePublisher() {}
 
     public record PublishResult(String id, String name, String version, String cid, String ipnsId,
-            boolean ipnsPublished, int fileCount, long totalBytes, String keyName) {
+            boolean ipnsPublished, int fileCount, long totalBytes, String keyName, String mfsPath) {
         public Map<String, Object> toMap() {
-            return Map.of("id", id, "name", name, "version", version, "cid", cid,
-                    "ipnsId", ipnsId, "ipnsPublished", ipnsPublished, "fileCount", fileCount,
-                    "totalBytes", totalBytes, "keyName", keyName);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", id);
+            m.put("name", name);
+            m.put("version", version);
+            m.put("cid", cid);
+            m.put("ipnsId", ipnsId);
+            m.put("ipnsPublished", ipnsPublished);
+            m.put("fileCount", fileCount);
+            m.put("totalBytes", totalBytes);
+            m.put("keyName", keyName);
+            m.put("mfsPath", mfsPath == null ? "" : mfsPath);
+            return m;
         }
     }
 
@@ -80,6 +91,15 @@ public final class PackagePublisher {
             String cid = kubo.addDirectory(packageDir, paths, true, token,
                     (index, path) -> report.accept(index + " " + path));
             report.accept("CID " + cid);
+            var meta = scan.metadata();
+            String mfsPath = "";
+            try {
+                mfsPath = kubo.mfsLink(DEFAULT_MFS_DIR, meta.name, cid);
+                report.accept("MFS " + mfsPath);
+            } catch (IOException mfsErr) {
+                // Best-effort: MFS exposure makes the package visible in IPFS Desktop Files tab without blocking publish.
+                report.accept("MFS skipped: " + mfsErr.getMessage());
+            }
             String ipnsId = key.ipnsId();
             if (publishIpns) {
                 token.throwIfCancelled();
@@ -101,9 +121,8 @@ public final class PackagePublisher {
                 }
                 report.accept("IPNS " + ipnsId);
             }
-            var meta = scan.metadata();
             return new PublishResult(meta.id, meta.name, meta.version, cid, ipnsId, publishIpns,
-                    paths.size(), totalBytes, key.name());
+                    paths.size(), totalBytes, key.name(), mfsPath);
         }
     }
 

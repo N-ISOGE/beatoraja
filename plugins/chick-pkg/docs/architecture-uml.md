@@ -1,6 +1,39 @@
 # chick-pkg Architecture & UML Design Reference
 
-This document presents the current implemented architecture of `chick-pkg` (Stage 1) and its integration with `beatoraja` using standard Mermaid UML views.
+This document presents the current implemented architecture of `chick-pkg` (Stage 1) and its integration with `beatoraja` using modular boundaries and standard Mermaid UML views.
+
+---
+
+## 0. Module Map & Ownership Boundaries
+
+The codebase is organized into **6 cohesive modules** across two strictly separated processes (the `beatoraja` host keeps zero TOML dependency and talks to `chick-pkg` strictly over JSON):
+
+| Module | Location | Responsibility | Public Interface / Boundary |
+| --- | --- | --- | --- |
+| **M1. Host Launcher & Select UI** | `src/bms/player/beatoraja/launcher/` (`ExternalToolsView`, `ChickPkgLauncherBridge`), `select/` (`MusicSelector` notices) | 5-section integrated `chick-pkg` panel (Kubo + Save folder, Subscriptions, Sync/Unpin, Policy, Publish) & music-select download unavailability notices. | JSON-only CLI calls (`--cli ...`) and Kubo health probes (`/api/v0/version`, `/diag/healthy`). Zero TOML parsing. |
+| **M2. Protocol & Entrypoint** | `plugins/chick-pkg/.../chickpkg/Main.java`, `rpc/StdioDaemon.java`, `json/MiniJson.java` | Process entrypoint (`--stdio` persistent NDJSON daemon + `--cli` one-shot JSON commands), `song.download` v1, chunked `library/added`, async job cancellation. | JSON-RPC 2.0 on stdin/stdout (`--stdio`) and single-line JSON on stdout (`--cli`). |
+| **M3. Package Metadata & Classifier** | `plugins/chick-pkg/.../toml/MiniToml.java`, `pkg/ChickPkgToml.java`, `pkg/ChickPkgManifest.java`, `pkg/BgaClassifier.java` | `./chick-pkg.toml` parsing, leaf chart reverse-tracing, video-only BGA classification, 2-tier ignore rules, nested package boundaries, CP932 warnings. | `BgaClassifier.scanLocalPackage(...)`, `ChickPkgToml.parse(...)`, `ChickPkgManifest.parse(...)`. |
+| **M4. Identity & Trust (Crypto)** | `plugins/chick-pkg/.../crypto/ChickPkgKeyStore.java`, `crypto/PackageSigner.java` | Plugin-owned Ed25519 keystore (`<dataDir>/keys/`), `k51...` CIDv1 derivation, `chick-pkg.sig.json` v2 length-prefixed signing, rollback & subpackage chain verification. | `ChickPkgKeyStore`, `PackageSigner.signLocalPackage`, `PackageSigner.verifyEnvelope`. |
+| **M5. Sync, Diff, WAL & Publishing Engine** | `plugins/chick-pkg/.../pkg/ChickPkgConfig.java`, `pkg/PackageService.java`, `pkg/PackagePublisher.java`, `pkg/ThreeWayDiff.java`, `pkg/WalUpdater.java` | Config/state persistence & file locking, 3-way SHA-256 diff (`.orig` preservation), 4-stage atomic WAL sync, on-demand `appendIpfs`, and end-to-end package publishing. | `PackageService` (consumer side) & `PackagePublisher` (author side). |
+| **M6. IPFS / Kubo Transport & Path Safety** | `plugins/chick-pkg/.../ipfs/KuboClient.java`, `ipfs/PathSafety.java` | POST-only Kubo RPC v0 client (loopback discovery, streaming `addDirectory`, `mfsLink` under `/chick-pkg/<name>`, `namePublish`, pin/key RPCs, watchdog) and containment/filename guards. | `KuboClient`, `PathSafety`. |
+
+```mermaid
+flowchart TB
+    M1["M1. Host Launcher & Select UI<br/>(ExternalToolsView · ChickPkgLauncherBridge)"]
+    M2["M2. Protocol & Entrypoint<br/>(Main · StdioDaemon · MiniJson)"]
+    M3["M3. Metadata & Classifier<br/>(MiniToml · ChickPkgToml · BgaClassifier · Manifest)"]
+    M4["M4. Identity & Trust<br/>(ChickPkgKeyStore · PackageSigner)"]
+    M5["M5. Sync / WAL / Publish Engine<br/>(Config · PackageService · PackagePublisher · ThreeWayDiff · WalUpdater)"]
+    M6["M6. Kubo Transport & Path Safety<br/>(KuboClient · PathSafety)"]
+
+    M1 -->|"JSON CLI / --stdio NDJSON"| M2
+    M2 --> M5
+    M5 --> M3
+    M5 --> M4
+    M5 --> M6
+    M4 --> M3
+    M3 --> M6
+```
 
 ---
 
@@ -9,7 +42,7 @@ This document presents the current implemented architecture of `chick-pkg` (Stag
 ```mermaid
 flowchart LR
     subgraph Host["beatoraja Host (Java 17, Zero TOML Dependency)"]
-        ETV["ExternalToolsView (JavaFX UI)"]
+        ETV["ExternalToolsView (JavaFX 5-Section UI)"]
         BR["ChickPkgLauncherBridge (JSON CLI + Health)"]
         TR["ToolRegistry (tools/*/tool.json)"]
         SDS["SongDownloadService (JSON-RPC v1 Client)"]
@@ -20,26 +53,27 @@ flowchart LR
         MAIN["Main (--stdio / --cli)"]
         STDIO["StdioDaemon (NDJSON + Async Jobs)"]
         SVC["PackageService (Sync, On-Demand, Verify)"]
+        PUB["PackagePublisher (Meta, Sign, Upload, MFS, IPNS)"]
         BGA["BgaClassifier + ChickPkgToml + MiniToml"]
         CRYPTO["ChickPkgKeyStore + PackageSigner (Ed25519)"]
         DIFF["ThreeWayDiff (3-Way SHA-256)"]
         WAL["WalUpdater (4-Stage Atomic WAL)"]
-        KUBO_C["KuboClient (POST /api/v0/* + Watchdog)"]
+        KUBO_C["KuboClient (POST /api/v0/* + Streaming Add + MFS)"]
     end
 
-    subgraph Storage["Local Filesystem (Isolated Data & Game Roots)"]
+    subgraph Storage["Local Filesystem (Isolated Data & Save Roots)"]
         DATA["~/.chick-pkg/ (config.toml, state.json, keys/, pending-added.jsonl)"]
-        GAME["gameRoot/ipfs/<pack>/ (Songs, Charts, Stagefiles, Optional Video BGA)"]
+        GAME["<ipfs_root>/<pack>/ (Songs, Charts, Stagefiles, Optional Video BGA)"]
     end
 
     subgraph IPFS["IPFS Network (Kubo v0.43+)"]
-        LOCAL["Local Kubo RPC (127.0.0.1:5001/5002 via ~/.ipfs/api)"]
+        LOCAL["Local Kubo RPC (127.0.0.1:5001/5002 via ~/.ipfs/api + MFS /chick-pkg)"]
         REMOTE["Remote Kubo RPC (LAN HTTP / Authenticated HTTPS)"]
         SWARM["P2P Bitswap Swarm (Publisher <-> Subscriber)"]
     end
 
     ETV --> BR
-    BR -->|"--cli config-get/set/sync/unpin (JSON)"| MAIN
+    BR -->|"--cli config/sync/unpin/meta/key/publish (JSON)"| MAIN
     BR -->|"POST /api/v0/version + /diag/healthy"| LOCAL
     BR -->|"POST /api/v0/version + /diag/healthy"| REMOTE
     TR -->|"discovers tool.json"| SDS
@@ -48,12 +82,16 @@ flowchart LR
 
     MAIN --> STDIO
     MAIN --> SVC
+    MAIN --> PUB
     STDIO --> SVC
     SVC --> BGA
     SVC --> CRYPTO
     SVC --> DIFF
     SVC --> WAL
     SVC --> KUBO_C
+    PUB --> BGA
+    PUB --> CRYPTO
+    PUB --> KUBO_C
     WAL --> GAME
     SVC --> DATA
     CRYPTO --> DATA

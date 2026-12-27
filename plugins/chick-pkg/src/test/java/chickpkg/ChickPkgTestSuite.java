@@ -438,6 +438,14 @@ public final class ChickPkgTestSuite {
                         sendText(ex, 200, "{\"Name\":\"chart.bms\",\"Hash\":\"leaf\"}\n"
                                 + "{\"Name\":\"\",\"Hash\":\"" + ROOT_CID + "\"}");
                     }
+                    case "files/mkdir" -> sendText(ex, "/chick-pkg".equals(first(q, "arg"))
+                            && "true".equals(first(q, "parents")) ? 200 : 400, "");
+                    case "files/rm" -> sendText(ex, "/chick-pkg/Test".equals(first(q, "arg"))
+                            && "true".equals(first(q, "recursive")) ? 500 : 400, "file does not exist");
+                    case "files/cp" -> {
+                        List<String> args = q.getOrDefault("arg", List.of());
+                        sendText(ex, args.equals(List.of("/ipfs/" + ROOT_CID, "/chick-pkg/Test")) ? 200 : 400, "");
+                    }
                     case "key/list" -> sendText(ex, 200, "{\"Keys\":[]}");
                     case "key/import" -> sendText(ex, body.contains("BEGIN PRIVATE KEY") ? 200 : 400,
                             MiniJson.stringify(Map.of("Id", key.ipnsId())));
@@ -454,8 +462,10 @@ public final class ChickPkgTestSuite {
             var messages = new ArrayList<String>();
             var result = PackagePublisher.publish(data, data, pack, "author", true, null,
                     new KuboClient.CancellationToken(), messages::add);
-            check(calls.equals(List.of("add", "key/list", "key/import", "name/publish")), "publish sequence");
+            check(calls.equals(List.of("add", "files/mkdir", "files/rm", "files/cp", "key/list", "key/import", "name/publish")),
+                    "publish sequence: " + calls);
             check(result.cid().equals(ROOT_CID) && result.ipnsPublished() && result.ipnsId().equals(key.ipnsId())
+                    && "/chick-pkg/Test".equals(result.mfsPath())
                     && messages.contains("1 chart.bms") && result.fileCount() == 3
                     && result.totalBytes() == Files.size(chart) + Files.size(toml)
                     + Files.size(pack.resolve(PackageSigner.SIG_FILE_NAME)), "published package");
@@ -464,10 +474,13 @@ public final class ChickPkgTestSuite {
             check(Boolean.TRUE.equals(output.get("ok")) && ROOT_CID.equals(output.get("cid"))
                     && meta.id.equals(output.get("id")) && meta.name.equals(output.get("name"))
                     && meta.version.equals(output.get("version")) && key.ipnsId().equals(output.get("ipnsId"))
+                    && "/chick-pkg/Test".equals(output.get("mfsPath"))
                     && "author".equals(output.get("keyName")) && MiniJson.asLong(output, "fileCount") == result.fileCount()
                     && MiniJson.asLong(output, "totalBytes") > 0
-                    && Boolean.FALSE.equals(output.get("ipnsPublished")) && calls.equals(List.of("add")),
+                    && Boolean.FALSE.equals(output.get("ipnsPublished"))
+                    && calls.equals(List.of("add", "files/mkdir", "files/rm", "files/cp")),
                     "CID-only CLI publish");
+            calls.clear();
             try (var client = new PackageService(data, data).openKubo()) {
                 var cancelled = new KuboClient.CancellationToken();
                 cancelled.cancel();
@@ -475,7 +488,7 @@ public final class ChickPkgTestSuite {
                         () -> client.addDirectory(pack, List.of("chick-pkg.toml"), true, cancelled, null));
                 expectThrows(IOException.class, "reject traversal",
                         () -> client.addDirectory(pack, List.of("../config.toml"), true, null, null));
-                check(calls.equals(List.of("add")), "no request on cancellation or invalid input");
+                check(calls.isEmpty(), "no request on cancellation or invalid input");
             }
             PackagePublisher.addCidSubscription(data, meta.id, meta.name, ROOT_CID);
             check(ChickPkgConfig.load(data).subscriptions.size() == 1, "subscription added");
