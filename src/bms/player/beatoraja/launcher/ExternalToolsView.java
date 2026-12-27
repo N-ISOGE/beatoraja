@@ -11,6 +11,8 @@ import bms.player.beatoraja.tool.ToolRegistry;
 import bms.player.beatoraja.tool.ToolRegistry.*;
 import bms.player.beatoraja.tool.ToolSettings;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.event.EventHandler;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.scene.layout.VBox;
@@ -49,17 +51,37 @@ public final class ExternalToolsView {
         downloader.valueProperty().addListener((o,old,id) -> refresh());
         policy.valueProperty().addListener((o,old,value) -> refresh());
         // Panels live only while the launcher is shown, so the plugin JAR is never left locked.
-        downloaderPanelHost.sceneProperty().addListener((o,old,scene) -> {
-            if (scene==null) return;
+        downloaderPanelHost.sceneProperty().addListener((o,oldScene,scene) -> {
+            if (oldScene!=null) oldScene.windowProperty().removeListener(windowListener);
+            if (scene==null) {
+                watch(null);
+                return;
+            }
             watch(scene.getWindow());
-            scene.windowProperty().addListener((w,oldWindow,window) -> watch(window));
+            scene.windowProperty().addListener(windowListener);
         });
     }
 
+    // Reused so each scene or window change detaches the previous registration.
+    private final ChangeListener<Window> windowListener = (w,oldWindow,window) -> watch(window);
+    private final EventHandler<WindowEvent> hiddenHandler = e -> dispose();
+    private final EventHandler<WindowEvent> shownHandler = e -> refresh();
+    private Window watchedWindow;
+
     private void watch(Window window) {
-        if (window==null) return;
-        window.addEventHandler(WindowEvent.WINDOW_HIDDEN,e -> dispose());
-        window.addEventHandler(WindowEvent.WINDOW_SHOWN,e -> refresh());
+        if (watchedWindow==window) return;
+        if (watchedWindow!=null) {
+            watchedWindow.removeEventHandler(WindowEvent.WINDOW_HIDDEN,hiddenHandler);
+            watchedWindow.removeEventHandler(WindowEvent.WINDOW_SHOWN,shownHandler);
+        }
+        watchedWindow = window;
+        if (watchedWindow==null) {
+            dispose();
+            return;
+        }
+        watchedWindow.addEventHandler(WindowEvent.WINDOW_HIDDEN,hiddenHandler);
+        watchedWindow.addEventHandler(WindowEvent.WINDOW_SHOWN,shownHandler);
+        if (watchedWindow.isShowing()) refresh();
     }
 
     void dispose() { unmountDownloaderPanel(); }
@@ -84,7 +106,9 @@ public final class ExternalToolsView {
             try {
                 mountedDownloaderPanel.commit();
             } catch (Exception ex) {
+                // Do not partially save the external tool settings.
                 report.setText(text("FAILED")+" · "+ex.getMessage());
+                return;
             }
         }
         String id = downloader.getValue();

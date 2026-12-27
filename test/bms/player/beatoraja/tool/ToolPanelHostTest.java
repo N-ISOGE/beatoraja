@@ -4,6 +4,7 @@ import bms.player.beatoraja.tool.ToolRegistry.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.jar.*;
 import javax.tools.JavaCompiler;
 import javax.tools.StandardJavaFileManager;
@@ -23,10 +24,14 @@ public final class ToolPanelHostTest {
                 context.reportStatus("create "+(Thread.currentThread().getContextClassLoader()==getClass().getClassLoader()));
                 %s
             }
-            public void commit() { context.reportStatus("commit"); }
+            public void commit() { %s }
             public void dispose() { context.reportStatus("dispose"); }
         }
         """;
+    private static final String COMMIT = "context.reportStatus(\"commit\");";
+    private static final String SLOW_COMMIT = """
+        context.reportStatus("commit-start");
+        context.reportStatus("commit-end");""";
 
     private static void check(boolean ok, String label) {
         if (!ok) throw new AssertionError(label);
@@ -55,10 +60,13 @@ public final class ToolPanelHostTest {
         check(compiler!=null,"JDK compiler available");
         Files.createDirectories(classes);
         Path pkg = Files.createDirectories(sources.resolve("fake/panel"));
-        Files.writeString(pkg.resolve("Provider.java"),SOURCE.formatted("Provider",LOADED,"return new javafx.scene.Group();"));
-        Files.writeString(pkg.resolve("Broken.java"),SOURCE.formatted("Broken",LOADED,"throw new IllegalStateException(\"broken\");"));
+        String group = "return new javafx.scene.Group();";
+        Files.writeString(pkg.resolve("Provider.java"),SOURCE.formatted("Provider",LOADED,group,COMMIT));
+        Files.writeString(pkg.resolve("Broken.java"),SOURCE.formatted("Broken",LOADED,"throw new IllegalStateException(\"broken\");",COMMIT));
+        Files.writeString(pkg.resolve("Slow.java"),SOURCE.formatted("Slow",LOADED,group,SLOW_COMMIT));
         try (StandardJavaFileManager files = compiler.getStandardFileManager(null,null,null)) {
-            var units = files.getJavaFileObjects(pkg.resolve("Provider.java").toFile(),pkg.resolve("Broken.java").toFile());
+            var units = files.getJavaFileObjects(pkg.resolve("Provider.java").toFile(),pkg.resolve("Broken.java").toFile(),
+                    pkg.resolve("Slow.java").toFile());
             var options = List.of("-classpath",System.getProperty("java.class.path"),"-d",classes.toString());
             check(compiler.getTask(null,files,null,options,null,units).call(),"compile fake provider");
         }
@@ -77,13 +85,114 @@ public final class ToolPanelHostTest {
 
     private static final class Context implements ToolPanelContext {
         final Tool tool;
-        final List<String> events = new ArrayList<>();
-        Context(Tool tool) { this.tool = tool; }
+        final List<String> events = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch commitStarted = new CountDownLatch(1);
+        final CountDownLatch allowCommitFinish;
+        volatile Runnable onCommitStart;
+        Context(Tool tool) { this(tool,null); }
+        Context(Tool tool, CountDownLatch allowCommitFinish) {
+            this.tool = tool;
+            this.allowCommitFinish = allowCommitFinish;
+        }
         public String toolId() { return tool.id(); }
         public Path toolDirectory() { return tool.directory(); }
         public Path gameRoot() { return tool.directory().getParent().getParent(); }
         public Locale locale() { return Locale.ROOT; }
-        public void reportStatus(String message) { events.add(message); }
+        public void reportStatus(String message) {
+            events.add(message);
+            if (message.equals("commit-start")) {
+                commitStarted.countDown();
+                Runnable hook = onCommitStart;
+                if (hook!=null) hook.run();
+                if (allowCommitFinish!=null) {
+                    try {
+                        if (!allowCommitFinish.await(5,TimeUnit.SECONDS))
+                            throw new IllegalStateException("commit release timeout");
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(ex);
+                    }
+                }
+            }
+        }
+        List<String> snapshot() { synchronized (events) { return List.copyOf(events); } }
+    }
+
+    // P2: close() waits for a running commit(), defers re-entrant close, and blocks post-close commits.
+    private static void concurrentCommitAndClose(Tool slow) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // Commit first (deterministic overlap): close() blocks until commit is released.
+            CountDownLatch release = new CountDownLatch(1);
+            Context context = new Context(slow,release);
+            ToolPanelLoader.MountedPanel mounted = ToolPanelLoader.mount(slow,context);
+            Future<?> commit = pool.submit(() -> { mounted.commit(); return null; });
+            check(context.commitStarted.await(5,TimeUnit.SECONDS),"commit started");
+            Future<?> closing = pool.submit(mounted::close);
+            // Give close() a chance to block on the monitor; dispose must not run yet.
+            try {
+                closing.get(50,TimeUnit.MILLISECONDS);
+                throw new AssertionError("close returned while commit still held monitor");
+            } catch (TimeoutException expectedBlocked) { /* blocked as required */ }
+            check(!context.snapshot().contains("dispose"),"dispose waited while commit blocked");
+            release.countDown();
+            commit.get(5,TimeUnit.SECONDS);
+            closing.get(5,TimeUnit.SECONDS);
+            check(context.snapshot().equals(List.of("create true","commit-start","commit-end","dispose")),
+                    "close waits for commit: "+context.snapshot());
+
+            // Same-thread re-entrant close() inside commit() defers disposal until commit() exits.
+            Context reentrant = new Context(slow);
+            ToolPanelLoader.MountedPanel reentrantPanel = ToolPanelLoader.mount(slow,reentrant);
+            reentrant.onCommitStart = reentrantPanel::close;
+            reentrantPanel.commit();
+            check(reentrant.snapshot().equals(List.of("create true","commit-start","commit-end","dispose")),
+                    "re-entrant close deferred until commit ends: "+reentrant.snapshot());
+            try {
+                reentrantPanel.commit();
+                throw new AssertionError("committed after deferred close");
+            } catch (IOException expected) { /* closed */ }
+
+            // Close first: commit is rejected without reaching the provider.
+            context = new Context(slow);
+            ToolPanelLoader.MountedPanel closed = ToolPanelLoader.mount(slow,context);
+            pool.submit(closed::close).get(5,TimeUnit.SECONDS);
+            Future<?> late = pool.submit(() -> { closed.commit(); return null; });
+            try {
+                late.get(5,TimeUnit.SECONDS);
+                throw new AssertionError("committed after close");
+            } catch (ExecutionException expected) {
+                check(expected.getCause() instanceof IOException,"post-close commit throws IOException");
+            }
+            check(context.snapshot().equals(List.of("create true","dispose")),"no commit after close: "+context.snapshot());
+
+            // Racing start: either the whole commit precedes dispose, or the commit is rejected.
+            for (int i=0; i<20; i++) {
+                Context race = new Context(slow);
+                ToolPanelLoader.MountedPanel panel = ToolPanelLoader.mount(slow,race);
+                CyclicBarrier start = new CyclicBarrier(2);
+                Future<Boolean> racing = pool.submit(() -> {
+                    start.await(5,TimeUnit.SECONDS);
+                    try { panel.commit(); return true; } catch (IOException closedPanel) { return false; }
+                });
+                Future<?> closer = pool.submit(() -> {
+                    start.await(5,TimeUnit.SECONDS);
+                    panel.close();
+                    return null;
+                });
+                closer.get(5,TimeUnit.SECONDS);
+                List<String> expected = racing.get(5,TimeUnit.SECONDS)
+                        ? List.of("create true","commit-start","commit-end","dispose")
+                        : List.of("create true","dispose");
+                check(race.snapshot().equals(expected),"race "+i+": "+race.snapshot());
+                try {
+                    panel.commit();
+                    throw new AssertionError("committed after close");
+                } catch (IOException expectedClosed) { /* closed */ }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -149,6 +258,11 @@ public final class ToolPanelHostTest {
             } catch (IOException expected) { /* closed */ }
             Files.delete(jar);
             check(!Files.exists(jar),"JAR released after close");
+
+            jar(classes,jar);
+            concurrentCommitAndClose(load(dir,panel("[1]","fake.panel.Slow","\"lib/fake.jar\"")));
+            Files.delete(jar);
+            check(!Files.exists(jar),"JAR released after concurrent commit and close");
 
             jar(classes,jar);
             Tool broken = load(dir,panel("[1]","fake.panel.Broken","\"lib/fake.jar\""));

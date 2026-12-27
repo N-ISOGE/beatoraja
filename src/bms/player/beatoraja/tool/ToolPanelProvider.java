@@ -12,6 +12,6 @@ public interface ToolPanelProvider {
     /** Called when the launcher saves its settings. */
     default void commit() {}
 
-    /** Called once before the panel's class loader is closed. */
+    /** Called once before the panel's class loader is closed. Never runs concurrently with {@link #commit()}. */
     default void dispose() {}
 }

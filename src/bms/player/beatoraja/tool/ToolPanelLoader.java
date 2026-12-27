@@ -19,6 +19,8 @@ public final class ToolPanelLoader {
         private final Node node;
         private final URLClassLoader classLoader;
         private boolean closed;
+        private boolean committing;
+        private boolean closePending;
 
         private MountedPanel(Tool tool, ToolPanelProvider provider, Node node, URLClassLoader classLoader) {
             this.tool = tool;
@@ -30,17 +32,30 @@ public final class ToolPanelLoader {
         public Tool tool() { return tool; }
         public Node node() { return node; }
 
-        public void commit() throws IOException {
+        /** Serialized with {@link #close()}: the provider is never disposed while it is committing. */
+        public synchronized void commit() throws IOException {
             if (closed) throw new IOException("Panel closed: "+tool.id());
+            committing = true;
             try {
                 run(classLoader,provider::commit);
             } catch (Throwable ex) {
                 throw failure(tool,ex);
+            } finally {
+                committing = false;
+                if (closePending) {
+                    closePending = false;
+                    close();
+                }
             }
         }
 
-        @Override public void close() {
+        /** Waits for a running {@link #commit()}, then disposes the provider and closes its class loader once. */
+        @Override public synchronized void close() {
             if (closed) return;
+            if (committing) {
+                closePending = true;
+                return;
+            }
             closed = true;
             release(tool,provider,classLoader);
         }
