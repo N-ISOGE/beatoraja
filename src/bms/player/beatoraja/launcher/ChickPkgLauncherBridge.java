@@ -1,6 +1,7 @@
 package bms.player.beatoraja.launcher;
 
 import bms.player.beatoraja.tool.ToolRegistry;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -15,6 +16,7 @@ import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Duration;
@@ -133,8 +135,14 @@ final class ChickPkgLauncherBridge {
         Path file = dataDir.resolve(FALLBACK_FILE);
         ObjectNode root = JSON.createObjectNode();
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-            JsonNode existing = JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
-            if (existing.isObject()) root = (ObjectNode) existing;
+            JsonNode existing;
+            try {
+                existing = JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
+            } catch (JsonProcessingException | CharacterCodingException e) {
+                // Corrupt fallback file: overwrite it with a clean object instead of failing every save.
+                existing = null;
+            }
+            if (existing != null && existing.isObject()) root = (ObjectNode) existing;
         }
         root.setAll(wire);
         Path tmp = dataDir.resolve(FALLBACK_FILE + ".tmp." + ProcessHandle.current().pid());
@@ -384,8 +392,33 @@ final class ChickPkgLauncherBridge {
         return "Kubo " + version + " · healthy";
     }
 
+    /**
+     * Appends {@code apiPathAndQuery} to the endpoint while keeping any configured path prefix
+     * (e.g. {@code https://host/ipfs-api} + {@code /api/v0/version} = {@code https://host/ipfs-api/api/v0/version}).
+     * Raw components are reused so already-encoded paths and queries are not encoded twice.
+     */
+    static URI resolveApiUri(URI endpoint, String apiPathAndQuery) {
+        String prefix = endpoint.getRawPath() == null ? "" : endpoint.getRawPath();
+        while (prefix.endsWith("/")) prefix = prefix.substring(0, prefix.length() - 1);
+        String suffix = apiPathAndQuery.startsWith("/") ? apiPathAndQuery : "/" + apiPathAndQuery;
+        String suffixQuery = null;
+        int q = suffix.indexOf('?');
+        if (q >= 0) {
+            suffixQuery = suffix.substring(q + 1);
+            suffix = suffix.substring(0, q);
+        }
+        String baseQuery = endpoint.getRawQuery();
+        String query = baseQuery == null || baseQuery.isEmpty() ? suffixQuery
+                : (suffixQuery == null || suffixQuery.isEmpty() ? baseQuery : baseQuery + "&" + suffixQuery);
+        StringBuilder sb = new StringBuilder()
+                .append(endpoint.getScheme()).append("://").append(endpoint.getRawAuthority())
+                .append(prefix).append(suffix);
+        if (query != null && !query.isEmpty()) sb.append('?').append(query);
+        return URI.create(sb.toString());
+    }
+
     private static HttpResponse<String> postKubo(URI endpoint, String path, String tok) throws IOException {
-        HttpRequest.Builder b = HttpRequest.newBuilder(endpoint.resolve(path))
+        HttpRequest.Builder b = HttpRequest.newBuilder(resolveApiUri(endpoint, path))
                 .timeout(Duration.ofSeconds(5))
                 .POST(HttpRequest.BodyPublishers.noBody());
         if (!tok.isEmpty()) b.header("Authorization", "Bearer " + tok);
@@ -434,43 +467,67 @@ final class ChickPkgLauncherBridge {
         pb.redirectErrorStream(false);
         Process p = pb.start();
 
-        ExecutorService ioPool = Executors.newFixedThreadPool(2, r -> {
+        // One deadline bounds the wait, the stdin write and the stdout/stderr drains together, so a child
+        // that never reads stdin (payload larger than the pipe buffer) cannot block past the timeout.
+        long deadlineNanos = System.nanoTime() + timeout.toNanos();
+        byte[] stdinBytes = stdinJson == null ? null : stdinJson.getBytes(StandardCharsets.UTF_8);
+        ExecutorService ioPool = Executors.newFixedThreadPool(3, r -> {
             Thread t = new Thread(r, "chickpkg-cli-io");
             t.setDaemon(true);
             return t;
         });
+        List<Future<?>> futures = new ArrayList<>(3);
         try {
             Future<String> outFut = ioPool.submit(() -> new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim());
+            futures.add(outFut);
             Future<String> errFut = ioPool.submit(() -> new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim());
-            try (OutputStream in = p.getOutputStream()) {
-                if (stdinJson != null) in.write(stdinJson.getBytes(StandardCharsets.UTF_8));
-            } catch (IOException ignored) {
-                // The process may exit before reading stdin; its exit status reports the failure.
-            }
-            boolean finished = p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            if (!finished) {
-                p.descendants().forEach(ProcessHandle::destroyForcibly);
-                p.destroyForcibly();
-                throw new IOException("chick-pkg " + cliAction + " timed out after " + timeout.toSeconds() + "s");
-            }
+            futures.add(errFut);
+            Future<Void> inFut = ioPool.submit(() -> {
+                try (OutputStream in = p.getOutputStream()) {
+                    if (stdinBytes != null) {
+                        in.write(stdinBytes);
+                        in.flush();
+                    }
+                } catch (IOException ignored) {
+                    // The process may exit or close stdin early; its exit status reports the failure.
+                }
+                return null;
+            });
+            futures.add(inFut);
+            if (!p.waitFor(remainingNanos(deadlineNanos), TimeUnit.NANOSECONDS)) throw new TimeoutException();
             int exit = p.exitValue();
-            String stdout = outFut.get(5, TimeUnit.SECONDS);
-            String stderr = errFut.get(5, TimeUnit.SECONDS);
+            inFut.get(remainingNanos(deadlineNanos), TimeUnit.NANOSECONDS);
+            String stdout = outFut.get(remainingNanos(deadlineNanos), TimeUnit.NANOSECONDS);
+            String stderr = errFut.get(remainingNanos(deadlineNanos), TimeUnit.NANOSECONDS);
             if (exit != 0) {
                 String detail = stdout.isBlank() ? stderr : stdout;
                 throw new IOException("chick-pkg " + cliAction + " failed (" + exit + "): " + detail);
             }
             return stdout;
+        } catch (TimeoutException e) {
+            destroyProcessTree(p);
+            throw new IOException("chick-pkg " + cliAction + " timed out after " + timeout.toMillis() + "ms");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            p.destroyForcibly();
+            destroyProcessTree(p);
             throw new IOException("Interrupted waiting for chick-pkg CLI", e);
-        } catch (ExecutionException | TimeoutException e) {
-            p.destroyForcibly();
+        } catch (ExecutionException e) {
+            destroyProcessTree(p);
             throw new IOException("Failed reading chick-pkg CLI output: " + e.getMessage(), e);
         } finally {
+            for (Future<?> f : futures) f.cancel(true);
             ioPool.shutdownNow();
         }
+    }
+
+    private static long remainingNanos(long deadlineNanos) {
+        return Math.max(0L, deadlineNanos - System.nanoTime());
+    }
+
+    /** Kills descendants first (they are re-parented once the parent dies), then the process itself. */
+    private static void destroyProcessTree(Process p) {
+        p.descendants().forEach(ProcessHandle::destroyForcibly);
+        p.destroyForcibly();
     }
 
     private static String textOr(JsonNode node, String key, String fallback) {

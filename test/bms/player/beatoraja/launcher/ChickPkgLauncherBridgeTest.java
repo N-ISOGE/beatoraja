@@ -13,6 +13,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -28,7 +29,10 @@ public final class ChickPkgLauncherBridgeTest {
 
     public static void main(String[] args) throws Exception {
         testWireFormatAndFallbackRoundTrip();
+        testCorruptFallbackFileRecovered();
         testKuboHealthWithTokenEnv();
+        testResolveApiUriKeepsPathPrefix();
+        testCliTimeoutCoversUndrainedStdin();
         testBlankRpcUrlLoopbackDiscovery();
         testRemoteKuboRpcPolicy();
         testUniqueSubscriptionIds();
@@ -101,9 +105,89 @@ public final class ChickPkgLauncherBridgeTest {
         }
     }
 
+    private static void testCorruptFallbackFileRecovered() throws Exception {
+        Path tmp = Files.createTempDirectory("chickpkg-bridge-corrupt-");
+        try {
+            Path file = tmp.resolve(ChickPkgLauncherBridge.FALLBACK_FILE);
+            for (String corrupt : new String[] { "{not-valid-json", "[1,2,3]", "\"just a string\"" }) {
+                Files.writeString(file, corrupt, StandardCharsets.UTF_8);
+                var s = new ChickPkgLauncherBridge.Settings();
+                s.seeding = "installed_only";
+                s.ipfsRoot = "recovered-root";
+                s.subscriptions.add(new ChickPkgLauncherBridge.SubscriptionItem("pack1", "Pack One", "_dnslink.pack.example.org"));
+                ChickPkgLauncherBridge.save(tmp, s);
+                var r = ChickPkgLauncherBridge.load(tmp);
+                check("installed_only".equals(r.seeding) && "recovered-root".equals(r.ipfsRoot)
+                        && r.subscriptions.size() == 1 && "pack1".equals(r.subscriptions.get(0).id()),
+                        "Corrupt fallback file must be overwritten cleanly: " + corrupt);
+                check(JSON.readTree(Files.readString(file, StandardCharsets.UTF_8)).isObject(),
+                        "Recovered fallback file must be a JSON object: " + corrupt);
+            }
+        } finally {
+            deleteTree(tmp);
+        }
+    }
+
+    private static void testResolveApiUriKeepsPathPrefix() throws Exception {
+        check("http://127.0.0.1:5001/api/v0/version".equals(ChickPkgLauncherBridge.resolveApiUri(
+                java.net.URI.create("http://127.0.0.1:5001"), "/api/v0/version").toString()), "Root endpoint");
+        check("http://127.0.0.1:5001/api/v0/version".equals(ChickPkgLauncherBridge.resolveApiUri(
+                java.net.URI.create("http://127.0.0.1:5001/"), "api/v0/version").toString()), "Root endpoint with slash");
+        check("https://host/ipfs-api/api/v0/version".equals(ChickPkgLauncherBridge.resolveApiUri(
+                java.net.URI.create("https://host/ipfs-api"), "/api/v0/version").toString()), "Prefix without slash");
+        check("https://host/ipfs-api/api/v0/version".equals(ChickPkgLauncherBridge.resolveApiUri(
+                java.net.URI.create("https://host/ipfs-api/"), "/api/v0/version").toString()), "Prefix with slash");
+        check("https://host/ipfs-api/api/v0/pin/ls?arg=bafy%2Fx&type=recursive".equals(ChickPkgLauncherBridge.resolveApiUri(
+                java.net.URI.create("https://host/ipfs-api/"), "/api/v0/pin/ls?arg=bafy%2Fx&type=recursive").toString()),
+                "Query string must be kept without double encoding");
+
+        List<String> hits = Collections.synchronizedList(new ArrayList<>());
+        HttpServer server = startMockKubo(hits, "/ipfs-api");
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/ipfs-api";
+            String res = ChickPkgLauncherBridge.checkKuboHealth(url, "", false, k -> null);
+            check(res.startsWith("Kubo 0.43.1"), "Prefixed endpoint health result: " + res);
+            check(hits.equals(List.of("/ipfs-api/api/v0/version null", "/ipfs-api/api/v0/diag/healthy null")),
+                    "Prefixed endpoint must keep its path prefix, got " + hits);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** Child process for the stdin timeout test: never reads stdin, just sleeps. */
+    public static final class SleepingChild {
+        public static void main(String[] args) throws Exception {
+            Thread.sleep(60_000);
+        }
+    }
+
+    private static void testCliTimeoutCoversUndrainedStdin() throws Exception {
+        // The child writes nothing; the working and data/game dirs are only passed as arguments.
+        Path cwd = Path.of("").toAbsolutePath();
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        List<String> cmd = List.of(java, "-cp", System.getProperty("java.class.path"), SleepingChild.class.getName());
+        var tool = new ToolRegistry.Tool("chick-pkg", "chick-pkg", "0", cwd, null, Set.of(), Map.of(), cmd, Optional.empty());
+        String payload = "x".repeat(1024 * 1024); // well above any OS pipe buffer
+        long start = System.nanoTime();
+        boolean timedOut = false;
+        try {
+            ChickPkgLauncherBridge.runPluginCli(tool, cwd, cwd, "config-set", null, payload, Duration.ofMillis(500));
+        } catch (IOException expected) {
+            timedOut = expected.getMessage() != null && expected.getMessage().contains("timed out");
+        }
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+        check(timedOut, "runPluginCli must time out when the child never drains stdin");
+        check(elapsedMs < 15_000, "runPluginCli timeout must bound the stdin write, took " + elapsedMs + "ms");
+    }
+
     private static HttpServer startMockKubo(List<String> hits) throws IOException {
+        return startMockKubo(hits, "");
+    }
+
+    private static HttpServer startMockKubo(List<String> hits, String prefix) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        for (String path : new String[] { "/api/v0/version", "/api/v0/diag/healthy" }) {
+        for (String api : new String[] { "/api/v0/version", "/api/v0/diag/healthy" }) {
+            String path = prefix + api;
             server.createContext(path, ex -> {
                 if (!"POST".equals(ex.getRequestMethod())) {
                     ex.sendResponseHeaders(405, -1);
