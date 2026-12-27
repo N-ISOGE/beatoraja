@@ -264,6 +264,7 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.skin.FontCoverageTest",
     "bms.player.beatoraja.skin.FontSnapshotIdentityTest",
     "bms.player.beatoraja.skin.FontSessionPageSizeTest",
+    "bms.player.beatoraja.skin.FontUtilitiesBoundaryTest",
     "bms.player.beatoraja.video.VideoClassWarmupTest",
     "bms.player.beatoraja.PooledSQLiteDataSourceTest",
     "bms.player.beatoraja.SaveSafetyTest",

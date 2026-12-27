@@ -141,34 +141,9 @@ public final class SkinFontSource implements Disposable {
 		return fallbackFontPaths != null ? fallbackFontPaths.clone() : new String[0];
 	}
 
-	/** 見つからないファイルの拡張子だけを置き換える。フォルダー・基本名・ハンドル種別は保つ。 / Only substitute a missing file's extension; preserve directory, basename and handle type. */
-	static FileHandle resolveFontFile(FileHandle file) {
-		if (file == null || file.exists()) return file;
-		String alt = getAlternativeExtension(file.name());
-		if (alt == null) return file;
-		FileHandle sibling = file.sibling(alt);
-		return sibling.exists() ? sibling : file;
-	}
-
 	boolean isScalablePrimary() {
 		String path = fontFile != null ? fontFile.path() : fontPath;
-		return isScalablePath(path);
-	}
-
-	static boolean isScalablePath(String path) {
-		if (path == null) return false;
-		String lower = path.toLowerCase(Locale.ROOT);
-		return lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc");
-	}
-
-	private static String getAlternativeExtension(String path) {
-		String lower = path.toLowerCase(Locale.ROOT);
-		if (lower.endsWith(".otf")) {
-			return path.substring(0, path.length() - 4) + ".ttf";
-		} else if (lower.endsWith(".ttf")) {
-			return path.substring(0, path.length() - 4) + ".otf";
-		}
-		return null;
+		return FontFiles.isScalablePath(path);
 	}
 
 	private void load() {
@@ -185,7 +160,7 @@ public final class SkinFontSource implements Disposable {
 				try {
 					FileHandle rawFile = fontFile != null ? fontFile
 							: (Gdx.files != null ? Gdx.files.internal(fontPath) : new FileHandle(fontPath));
-					FileHandle file = resolveFontFile(rawFile);
+					FileHandle file = FontFiles.resolveFontFile(rawFile);
 					FontFileSnapshot snapshot = FontFileSnapshot.capture(file);
 					generator = new FreeTypeFontGenerator(snapshot.file());
 					coverage.put(generator, snapshot.coverage());

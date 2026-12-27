@@ -102,7 +102,7 @@ public final class FontGeneratorPool {
 	 * so a non-variable font shares the generator of borrowers that asked for no weight.
 	 */
 	static synchronized Lease acquire(String path, int faceIndex, int weight) {
-		if (!SkinFontSource.isScalablePath(path)) {
+		if (!FontFiles.isScalablePath(path)) {
 			throw new GdxRuntimeException("Not a scalable font path: " + path);
 		}
 		if (faceIndex < 0) {
@@ -111,7 +111,7 @@ public final class FontGeneratorPool {
 		// Skin paths may use Windows separators even on macOS/Linux. Normalize before I/O.
 		String portablePath = path.replace('\\', '/');
 		FileHandle rawHandle = Gdx.files != null ? Gdx.files.internal(portablePath) : new FileHandle(portablePath);
-		FileHandle file = SkinFontSource.resolveFontFile(rawHandle);
+		FileHandle file = FontFiles.resolveFontFile(rawHandle);
 		String stamp = file.type() + ":" + normalizePath(file.path()) + "#" + faceIndex + "@" + Math.max(0, weight)
 				+ "\n" + file.length() + ":" + file.lastModified();
 		String known = STAMPS.get(stamp);
