@@ -15,10 +15,5 @@
       "macos": ["${java}", "-cp", "lib/*", "chickpkg.Main", "--stdio"],
       "linux": ["${java}", "-cp", "lib/*", "chickpkg.Main", "--stdio"]
     }
-  },
-  "gui": {
-    "windows": ["${java}", "-cp", "lib/*", "chickpkg.Main", "--gui"],
-    "macos": ["${java}", "-cp", "lib/*", "chickpkg.Main", "--gui"],
-    "linux": ["${java}", "-cp", "lib/*", "chickpkg.Main", "--gui"]
   }
 }

@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -322,11 +324,18 @@ public final class ChickPkgTestSuite {
     }
 
     private static String cli(Path root, int expectedExit, String... args) throws Exception {
+        return cliWithInput(root, expectedExit, "", args);
+    }
+
+    private static String cliWithInput(Path root, int expectedExit, String input, String... args) throws Exception {
         List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString(),
                 Main.class.getName(), "--data-dir", root.toString(), "--cli"));
         command.addAll(List.of(args));
         var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try (var stdin = process.getOutputStream()) {
+            stdin.write(input.getBytes(StandardCharsets.UTF_8));
+        }
         var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
         check(process.waitFor() == expectedExit, args[0] + " exit code");
         return output;
@@ -370,15 +379,33 @@ public final class ChickPkgTestSuite {
         Path data = Files.createTempDirectory("publisher");
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         try {
-            Path pack = Files.createDirectory(data.resolve("pack"));
+            Path pack = Files.createDirectory(data.resolve("My Pack"));
             Path song = Files.createDirectory(pack.resolve("[artist] ★Song★"));
             Path chart = Files.writeString(song.resolve("chart.bms"), "#TITLE Test\n");
             Files.writeString(pack.resolve(".DS_Store"), "excluded");
             var authors = List.of("Team \"A\"", "作者\\B");
             String event = "Event #1\nFinal";
             String revision = ChickPkgToml.parse(META).version;
-            Path toml = PackagePublisher.writeMetadataToml(pack, "test-pack", "Test", revision,
-                    authors, event, false);
+            Path toml = pack.resolve(ChickPkgToml.FILE_NAME);
+            var today = LocalDate.now();
+            var defaults = MiniJson.parseObject(cli(data, 0, "meta-get", "--dir", pack.toString()));
+            check(Files.notExists(toml) && defaults.equals(Map.of("ok", true, "exists", false,
+                    "id", "my-pack", "name", "My Pack", "authors", List.of(), "event", "",
+                    "version", today.format(DateTimeFormatter.BASIC_ISO_DATE) + "-r1",
+                    "preserve_stagefile", true)), "metadata suggestions without writing");
+            var fields = new LinkedHashMap<String, Object>(Map.of("id", "test-pack", "name", "Test",
+                    "version", revision, "authors", authors, "event", event, "preserve_stagefile", false));
+            var saved = MiniJson.parseObject(cliWithInput(data, 0, MiniJson.stringify(fields),
+                    "meta-save", "--dir", pack.toString()));
+            check(saved.equals(Map.of("ok", true, "path", toml.toString())), "metadata save path");
+            var existing = MiniJson.parseObject(cli(data, 0, "meta-get", "--dir", pack.toString()));
+            fields.put("ok", true);
+            fields.put("exists", true);
+            check(existing.equals(fields), "saved metadata CLI round trip");
+            fields.put("authors", List.of(42));
+            var rejected = MiniJson.parseObject(cliWithInput(data, 1, MiniJson.stringify(fields),
+                    "meta-save", "--dir", pack.toString()));
+            check(Boolean.FALSE.equals(rejected.get("ok")), "reject non-string authors");
             Files.writeString(toml, "\n[ignore]\npatterns = [\"*.tmp\"]\n", StandardOpenOption.APPEND);
             Files.writeString(pack.resolve("hidden.tmp"), "excluded");
             PackagePublisher.writeMetadataToml(pack, "test-pack", "Test", revision + ".2", authors, event, false);
@@ -435,6 +462,10 @@ public final class ChickPkgTestSuite {
             calls.clear();
             var output = MiniJson.parseObject(cli(data, 0, "publish", "--dir", pack.toString(), "--key", "author"));
             check(Boolean.TRUE.equals(output.get("ok")) && ROOT_CID.equals(output.get("cid"))
+                    && meta.id.equals(output.get("id")) && meta.name.equals(output.get("name"))
+                    && meta.version.equals(output.get("version")) && key.ipnsId().equals(output.get("ipnsId"))
+                    && "author".equals(output.get("keyName")) && MiniJson.asLong(output, "fileCount") == result.fileCount()
+                    && MiniJson.asLong(output, "totalBytes") > 0
                     && Boolean.FALSE.equals(output.get("ipnsPublished")) && calls.equals(List.of("add")),
                     "CID-only CLI publish");
             try (var client = new PackageService(data, data).openKubo()) {

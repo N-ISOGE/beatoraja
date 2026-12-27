@@ -1,13 +1,26 @@
 # Publishing Guide
 
-## Built-in Publisher
+## Publish from the launcher
 
-Select **Open GUI** for chick-pkg in the launcher or run `java -cp "lib/*" chickpkg.Main --gui` from the installed tool folder. Check the RPC endpoint, browse to the package, save any metadata edits and review the scan. Saving rewrites TOML formatting and comments. Choose or create a signing key, then select **Sign Only** or **Sign & Upload to Kubo**. **Add to Subscriptions** saves the returned CID for this package ID.
+Open **External Tools → chick-pkg → Publish**. Select the package folder, review the metadata and save any changes. Saving rewrites TOML formatting and removes comments. Check the Kubo connection and select a signing key before publishing.
 
-For the same sign-and-upload flow from the command line, use an existing signing key.
+## Publish from the command line
+
+Run these commands from the installed tool folder. Replace `<dir>` with the package folder.
 
 ```sh
-java -cp "lib/*" chickpkg.Main --cli publish --dir ./my-pack --key my-key
+java -cp "lib/*" chickpkg.Main --cli meta-get --dir "<dir>"
+java -cp "lib/*" chickpkg.Main --cli meta-save --dir "<dir>" < metadata.json
+```
+
+`meta-get` returns the package metadata as JSON. If the folder has no `chick-pkg.toml`, it returns `exists: false` and suggests an ID, display name and initial version without writing a file.
+
+Edit the returned JSON and pass it to `meta-save` on standard input. Include the strings `id`, `name`, `version` and `event`, an array of strings for `authors` and a boolean for `preserve_stagefile`. Keep the JSON file outside the package. The response includes the saved TOML path.
+
+Use an existing signing key to sign and upload the package.
+
+```sh
+java -cp "lib/*" chickpkg.Main --cli publish --dir "<dir>" --key my-key
 ```
 
 The publisher streams the classified files and signature to Kubo and pins the wrapped directory. Read the root `cid` from stdout JSON. Progress goes to stderr. Keep the folder unchanged during upload.
@@ -17,19 +30,19 @@ IPNS is opt-in. Check **Publish to IPNS** or append `--ipns` (optionally `--life
 ## 1. Prepare the Package Folder
 
 1. Put your songs under one folder. Grouping folders are fine; chart folders are found from chart files at any depth.
-2. Add `chick-pkg.toml` at the package root (about 7 lines; see [Package Format](package-format.md)):
+2. Save `chick-pkg.toml` at the package root. Replace `YYYYMMDD` with the release date in this [Package Format](package-format.md) example.
 
    ```toml
    schema = 1
    id = "my-pack"
    name = "My Pack"
-   version = "20250301-r1"
+   version = "YYYYMMDD-r1"
    authors = ["Author / Team"]
    event = "Sample Event"
    preserve_stagefile = true
    ```
 
-3. Check classification with `chickpkg.Main --cli scan-local --dir ./my-pack`. Only video files are BGA by default; add `[bga].include` / `[bga].exclude` or `[ignore].patterns` only for exceptions. A subfolder with its own `chick-pkg.toml` is a separate package unless `absorb_nested = true`.
+3. Check classification with `chickpkg.Main --cli scan-local --dir "<dir>"`. Only video files are BGA by default; add `[bga].include` / `[bga].exclude` or `[ignore].patterns` only for exceptions. A subfolder with its own `chick-pkg.toml` is a separate package unless `absorb_nested = true`.
 4. A separate `chick-pkg.json` file index is optional (see [Package Format](package-format.md)).
 
 `version` is `YYYYMMDD-<tag>` (for example `-r1`, `-hotfix`). It is only a label: clients decide what to download from content hashes, so re-publishing unchanged files costs users nothing.
@@ -60,9 +73,9 @@ Typical flow:
 ```bash
 chickpkg.Main --cli key-gen --name my-publisher
 chickpkg.Main --cli key-import-kubo --name my-publisher
-chickpkg.Main --cli scan-local --dir ./my-pack
-chickpkg.Main --cli sign --dir ./my-pack --key my-publisher
-chickpkg.Main --cli verify-sig --dir ./my-pack
+chickpkg.Main --cli scan-local --dir "<dir>"
+chickpkg.Main --cli sign --dir "<dir>" --key my-publisher
+chickpkg.Main --cli verify-sig --dir "<dir>"
 ```
 
 Every command prints one JSON object: `{"ok":true,...}` on success, `{"ok":false,"error":"..."}` with a non-zero exit code on failure.
@@ -82,7 +95,7 @@ Back up `<dataDir>/keys/`. Losing a key means subscribers cannot verify further 
 Use the IPIP-0499 `unixfs-v1-2025` profile (CIDv1, 1 MiB fixed chunks, raw leaves, balanced width 1024, HAMT sharding > 256 KiB) so unchanged assets keep identical CIDs across revisions:
 
 ```bash
-ipfs add -r --profile=unixfs-v1-2025 ./my-pack
+ipfs add -r --profile=unixfs-v1-2025 "<dir>"
 ```
 
 Avoid variable chunkers (`rabin`, `buzhash`); they break deterministic CID matching across tools.
@@ -102,9 +115,9 @@ Addressing is **CID-first**. The package root CID is self-describing: `chick-pkg
    - Kubo's default IPNS record lifetime is 48 hours. If the publisher stays offline longer, the record expires and resolution fails. Publish with a long lifetime (for example `ipfs name publish --key=<name> --lifetime=8760h /ipfs/<cid>`), republish regularly, and/or use Delegated Routing V1 (`/routing/v1/ipns/{name}`). Clients keep the last known good CID on resolution failures.
 
 ## 5. Updating a Package
-1. Change files and bump `version` (for example `20250301-r1` → `20250315-r2`). Regenerate `chick-pkg.json` if you ship one.
-2. Re-sign: `chickpkg.Main --cli sign --dir ./my-pack --key <name>`.
-3. Run `ipfs add -r --profile=unixfs-v1-2025 ./my-pack` to get the new root CID.
+1. Change files and bump `version`. Regenerate `chick-pkg.json` if you ship one.
+2. Re-sign: `chickpkg.Main --cli sign --dir "<dir>" --key <name>`.
+3. Run `ipfs add -r --profile=unixfs-v1-2025 "<dir>"` to get the new root CID.
 4. Share the new CID, update the `_dnslink.` TXT record, or republish IPNS. Unchanged files reuse existing blocks and are skipped by the client's 3-way SHA-256 diff. Because of rollback protection, always publish the newest signature; re-pointing a name to an older signed CID is rejected by clients that already installed a newer one.
 
 ## Seeding and Availability

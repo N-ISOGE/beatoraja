@@ -9,19 +9,21 @@ import chickpkg.json.MiniJson;
 import chickpkg.pkg.ChickPkgConfig;
 import chickpkg.pkg.PackageService;
 import chickpkg.pkg.PackagePublisher;
-import chickpkg.gui.PublisherGui;
+import chickpkg.ipfs.PathSafety;
 import chickpkg.rpc.StdioDaemon;
 
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
  * Entrypoint for chick-pkg:
  * - --stdio : protocol v1 persistent JSON-RPC 2.0 daemon
- * - --gui : standalone publisher
  * - --cli : one-shot commands
  */
 public final class Main {
@@ -34,7 +36,6 @@ public final class Main {
         Path dataDir = ChickPkgConfig.defaultDataDir();
         Path gameBaseDir = inferGameBaseDir();
         boolean stdio = false;
-        boolean gui = false;
         String cliCommand = null;
         String targetId = null;
         Path scanDir = null;
@@ -44,7 +45,6 @@ public final class Main {
             String option = args[i];
             switch (option) {
                 case "--stdio" -> stdio = true;
-                case "--gui" -> gui = true;
                 case "--ipns" -> options.put(option, "true");
                 case "--data-dir", "--game-dir", "--cli", "--name", "--key", "--scope", "--trusted", "--dir", "--id", "--lifetime" -> {
                     if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
@@ -69,10 +69,6 @@ public final class Main {
         }
 
         try {
-            if (gui) {
-                PublisherGui.launch(dataDir, gameBaseDir);
-                return;
-            }
             if (stdio) {
                 new StdioDaemon(dataDir, gameBaseDir, System.in, rawOut, System.err).run();
                 return;
@@ -81,7 +77,7 @@ public final class Main {
                 runCli(cliCommand, targetId, scanDir, dataDir, gameBaseDir, rawOut, options);
                 return;
             }
-            System.err.println("Usage: chickpkg.Main --stdio | --gui | --cli <version-check|status|sync|unpin|config-get|config-set|scan-local|key-gen|key-list|key-import-kubo|sign|verify-sig|publish> [--id <id>] [--data-dir <dir>] [--game-dir <dir>]");
+            System.err.println("Usage: chickpkg.Main --stdio | --cli <version-check|status|sync|unpin|config-get|config-set|scan-local|meta-get|meta-save|key-gen|key-list|key-import-kubo|sign|verify-sig|publish> [--id <id>] [--data-dir <dir>] [--game-dir <dir>]");
             System.err.println("  --cli publish --dir <path> --key <name> [--ipns] [--lifetime 8760h]");
             System.exit(2);
         } catch (Exception e) {
@@ -92,6 +88,31 @@ public final class Main {
             rawOut.flush();
             System.exit(1);
         }
+    }
+
+    private static Map<String, Object> readMetadata(Path dir) throws IOException {
+        if (!Files.isDirectory(dir)) throw new IOException("Select an existing package folder");
+        Path file = PathSafety.resolveContained(dir, ChickPkgToml.FILE_NAME);
+        if (!Files.notExists(file)) {
+            var meta = ChickPkgToml.parse(Files.readString(file));
+            return Map.of("ok", true, "exists", true, "id", meta.id, "name", meta.name,
+                    "version", meta.version, "authors", meta.authors, "event", meta.event,
+                    "preserve_stagefile", meta.preserveStagefile);
+        }
+
+        String base = Objects.toString(dir.toAbsolutePath().normalize().getFileName(), "pack");
+        String slug = base.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+        String id = slug.isEmpty() ? "pack-" + Integer.toHexString(base.hashCode())
+                : slug.substring(0, Math.min(64, slug.length())).replaceFirst("-$", "");
+        String name;
+        try {
+            name = PathSafety.validatePackageName(base);
+        } catch (IOException invalid) {
+            name = id;
+        }
+        return Map.of("ok", true, "exists", false, "id", id, "name", name,
+                "version", LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-r1",
+                "authors", List.of(), "event", "", "preserve_stagefile", true);
     }
 
     private static void runCli(String cmd, String targetId, Path scanDir, Path dataDir, Path gameBaseDir, PrintStream out,
@@ -128,6 +149,26 @@ public final class Main {
                 }
                 resp.put("ok", true);
                 resp.putAll(key.toPublicMap());
+            }
+            case "meta-get" -> {
+                if (scanDir == null) throw new IOException("--dir is required");
+                resp.putAll(readMetadata(scanDir));
+            }
+            case "meta-save" -> {
+                if (scanDir == null) throw new IOException("--dir is required");
+                var json = MiniJson.parseObject(new String(System.in.readAllBytes(), StandardCharsets.UTF_8));
+                var authors = MiniJson.asList(json, "authors");
+                if (authors == null || !authors.stream().allMatch(String.class::isInstance))
+                    throw new IOException("authors must be an array of strings");
+                String event = MiniJson.asString(json, "event");
+                Boolean preserve = MiniJson.asBoolean(json, "preserve_stagefile");
+                if (event == null || preserve == null)
+                    throw new IOException("Expected a string event and boolean preserve_stagefile");
+                Path path = PackagePublisher.writeMetadataToml(scanDir, MiniJson.asString(json, "id"),
+                        MiniJson.asString(json, "name"), MiniJson.asString(json, "version"),
+                        authors.stream().map(String.class::cast).toList(), event, preserve);
+                resp.put("ok", true);
+                resp.put("path", path.toString());
             }
             case "publish" -> {
                 if (scanDir == null || options.getOrDefault("--key", "").isBlank())
