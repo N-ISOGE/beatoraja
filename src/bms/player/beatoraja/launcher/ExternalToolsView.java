@@ -32,10 +32,10 @@ public final class ExternalToolsView {
     @FXML private Button clearPreview, openDownloader, openPreview, checkDownload, checkPreview;
     @FXML private Label downloadStatus, previewStatus, report;
     @FXML private VBox chickPkgBox;
-    @FXML private TextField chickPkgEndpoint, chickPkgTokenEnv, chickPkgSubName, chickPkgSubAddress;
+    @FXML private TextField chickPkgEndpoint, chickPkgTokenEnv, chickPkgIpfsRootField, chickPkgSubName, chickPkgSubAddress;
     @FXML private ComboBox<String> chickPkgSeeding;
     @FXML private ListView<ChickPkgLauncherBridge.SubscriptionItem> chickPkgSubscriptions;
-    @FXML private Button chickPkgCheckKubo, chickPkgAddSub, chickPkgRemoveSub, chickPkgSync, chickPkgUnpin;
+    @FXML private Button chickPkgCheckKubo, chickPkgIpfsRootBrowse, chickPkgAddSub, chickPkgRemoveSub, chickPkgSync, chickPkgUnpin;
     @FXML private CheckBox chickPkgIncludeBga, chickPkgPreserveOrig, chickPkgGatewayFallback;
     @FXML private TextField chickPkgPublishDir, chickPkgMetaId, chickPkgMetaName, chickPkgMetaVersion,
             chickPkgMetaAuthors, chickPkgMetaEvent, chickPkgPublishedCid;
@@ -207,6 +207,7 @@ public final class ExternalToolsView {
             chickPkgBox.setManaged(showChickPkg);
             boolean hasSel = chickPkgSubscriptions.getSelectionModel().getSelectedItem() != null;
             chickPkgCheckKubo.setDisable(busy);
+            disable(chickPkgIpfsRootBrowse, busy);
             chickPkgAddSub.setDisable(busy);
             chickPkgRemoveSub.setDisable(busy || !hasSel);
             chickPkgSync.setDisable(busy || download == null || !hasSel);
@@ -360,6 +361,7 @@ ChickPkgLauncherBridge.runPluginCli(tool, gameRoot, ChickPkgLauncherBridge.defau
             var s = loaded.settings();
             if (loaded.keys() != null) setChickPkgKeys(loaded.keys(), null);
             chickPkgIpfsRoot = s.ipfsRoot;
+            setText(chickPkgIpfsRootField, s.ipfsRoot);
             chickPkgEndpoint.setText(s.rpcUrl);
             chickPkgTokenEnv.setText(s.authTokenEnv);
             chickPkgIncludeBga.setSelected(s.includeBga);
@@ -480,6 +482,33 @@ ChickPkgLauncherBridge.runPluginCli(tool, gameRoot, ChickPkgLauncherBridge.defau
         return new ChickPkgLauncherBridge.PackageMeta(true, fieldText(chickPkgMetaId), fieldText(chickPkgMetaName),
                 fieldText(chickPkgMetaVersion), authors, fieldText(chickPkgMetaEvent),
                 chickPkgMetaPreserveStage != null && chickPkgMetaPreserveStage.isSelected());
+    }
+
+    @FXML private void browseChickPkgIpfsRoot() {
+        if (busy || chickPkgIpfsRootField == null) return;
+        var chooser = new DirectoryChooser();
+        Path initial = resolveChickPkgIpfsRoot();
+        if (initial != null && Files.isDirectory(initial)) chooser.setInitialDirectory(initial.toFile());
+        else if (Files.isDirectory(root)) chooser.setInitialDirectory(root.toAbsolutePath().normalize().toFile());
+        var window = chickPkgIpfsRootField.getScene() == null ? null : chickPkgIpfsRootField.getScene().getWindow();
+        var picked = chooser.showDialog(window);
+        if (picked == null) return;
+        String chosen = picked.toPath().toAbsolutePath().normalize().toString();
+        chickPkgIpfsRootField.setText(chosen);
+        chickPkgIpfsRoot = chosen;
+        saveChickPkgSettingsQuietly();
+    }
+
+    private Path resolveChickPkgIpfsRoot() {
+        String raw = fieldText(chickPkgIpfsRootField);
+        if (raw.isEmpty()) raw = chickPkgIpfsRoot;
+        if (raw == null || raw.isBlank()) raw = "ipfs";
+        try {
+            Path p = Path.of(raw);
+            return p.isAbsolute() ? p.normalize() : root.toAbsolutePath().normalize().resolve(p).normalize();
+        } catch (InvalidPathException ex) {
+            return null;
+        }
     }
 
     @FXML private void browseChickPkgPublishDir() {
@@ -648,7 +677,9 @@ ChickPkgLauncherBridge.runPluginCli(tool, gameRoot, ChickPkgLauncherBridge.defau
         var s = new ChickPkgLauncherBridge.Settings();
         s.rpcUrl = chickPkgEndpoint.getText();
         s.authTokenEnv = chickPkgTokenEnv.getText();
-        s.ipfsRoot = chickPkgIpfsRoot;
+        String rootText = chickPkgIpfsRootField != null ? fieldText(chickPkgIpfsRootField) : chickPkgIpfsRoot;
+        s.ipfsRoot = rootText == null || rootText.isBlank() ? "ipfs" : rootText;
+        chickPkgIpfsRoot = s.ipfsRoot;
         s.includeBga = chickPkgIncludeBga.isSelected();
         s.preserveOrig = chickPkgPreserveOrig.isSelected();
         s.gatewayFallback = chickPkgGatewayFallback.isSelected();

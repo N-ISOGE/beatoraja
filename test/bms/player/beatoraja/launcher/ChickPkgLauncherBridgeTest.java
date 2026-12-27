@@ -451,6 +451,7 @@ public final class ChickPkgLauncherBridgeTest {
     private static void testResourceKeysPresent() {
         String[] required = {
                 "CHICKPKG_SECTION", "CHICKPKG_ENDPOINT", "CHICKPKG_TOKEN_ENV", "CHICKPKG_CHECK_KUBO",
+                "CHICKPKG_IPFS_ROOT",
                 "CHICKPKG_SUBSCRIPTIONS", "CHICKPKG_NAME", "CHICKPKG_ADDRESS", "CHICKPKG_ADD",
                 "CHICKPKG_REMOVE", "CHICKPKG_SYNC", "CHICKPKG_UNPIN", "CHICKPKG_POLICY", "CHICKPKG_INCLUDE_BGA",
                 "CHICKPKG_PRESERVE_ORIG", "CHICKPKG_GATEWAY_FALLBACK", "CHICKPKG_SEEDING",
