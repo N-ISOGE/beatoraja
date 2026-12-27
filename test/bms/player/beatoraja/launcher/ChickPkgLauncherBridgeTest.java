@@ -171,7 +171,7 @@ public final class ChickPkgLauncherBridgeTest {
         long start = System.nanoTime();
         boolean timedOut = false;
         try {
-            ChickPkgLauncherBridge.runPluginCli(tool, cwd, cwd, "config-set", null, payload, Duration.ofMillis(500));
+            ChickPkgLauncherBridge.runPluginCli(tool, cwd, cwd, "config-set", List.of(), payload, Duration.ofMillis(500));
         } catch (IOException expected) {
             timedOut = expected.getMessage() != null && expected.getMessage().contains("timed out");
         }
@@ -358,8 +358,7 @@ public final class ChickPkgLauncherBridgeTest {
                 throw new AssertionError("ToolRegistry discovery failed: " + entries);
             }
             ToolRegistry.Tool tool = entries.get(0).tool();
-            check(tool.gui().isPresent() && tool.gui().get().contains("--gui"),
-                    "chick-pkg tool.json must expose --gui launcher");
+            check(tool.gui().isEmpty(), "chick-pkg tool.json must omit gui");
             ToolSettings.check(tool, false, new String[] { ipfsRoot.toString() }, "fast");
 
             String statusJson = ChickPkgLauncherBridge.runPluginCli(tool, gameRoot, dataDir, "status", null);
@@ -391,9 +390,62 @@ public final class ChickPkgLauncherBridgeTest {
             check("CHICK_PKG_KUBO_TOKEN".equals(r.authTokenEnv) && "installed_only".equals(r.seeding) && !r.includeBga
                     && r.subscriptions.size() == 1 && "pack1".equals(r.subscriptions.get(0).id()),
                     "config-set/config-get round-trip mismatch");
+
+            testPluginPublishingBridge(tool, gameRoot, dataDir, Files.createDirectories(tmp.resolve("pack")));
         } finally {
             deleteTree(tmp);
         }
+    }
+
+    /** Keys, package metadata and local scan through the real plugin CLI (no Kubo needed). */
+    private static void testPluginPublishingBridge(ToolRegistry.Tool tool, Path gameRoot, Path dataDir, Path pack)
+            throws Exception {
+        try {
+            check(ChickPkgLauncherBridge.listKeys(tool, gameRoot, dataDir).isEmpty(), "Fresh data dir must have no keys");
+        } catch (IOException ex) {
+            if (ex.getMessage() != null && ex.getMessage().contains("Unknown --cli command")) {
+                System.out.println("SKIP publishing bridge: built plugin ZIP predates key-list (rebuild plugins/chick-pkg)");
+                return;
+            }
+            throw ex;
+        }
+        var key = ChickPkgLauncherBridge.generateKey(tool, gameRoot, dataDir, "launcher-test", "package");
+        check("launcher-test".equals(key.name()) && "package".equals(key.scope()) && !key.ipnsId().isEmpty(),
+                "Unexpected key-gen result: " + key);
+        check(key.toString().startsWith("launcher-test [package] ("), "KeyItem.toString: " + key);
+        var keys = ChickPkgLauncherBridge.listKeys(tool, gameRoot, dataDir);
+        check(keys.size() == 1 && keys.get(0).equals(key), "key-list must return the generated key: " + keys);
+
+        Path song = Files.createDirectories(pack.resolve("song1"));
+        Files.writeString(song.resolve("chart.bms"), "#TITLE Test\n#WAV01 a.wav\n", StandardCharsets.UTF_8);
+        Files.write(song.resolve("a.wav"), new byte[] { 'R', 'I', 'F', 'F' });
+
+        ChickPkgLauncherBridge.PackageMeta missing;
+        try {
+            missing = ChickPkgLauncherBridge.loadPackageMeta(tool, gameRoot, dataDir, pack);
+        } catch (IOException ex) {
+            if (ex.getMessage() != null && ex.getMessage().contains("Unknown --cli command")) {
+                System.out.println("SKIP package metadata bridge: built plugin ZIP predates meta-get (rebuild plugins/chick-pkg)");
+                return;
+            }
+            throw ex;
+        }
+        check(!missing.exists(), "meta-get on a folder without chick-pkg.toml must report exists=false");
+
+        var meta = new ChickPkgLauncherBridge.PackageMeta(true, "launcher-pack", "Launcher Pack", "20250301-r1",
+                List.of("Alice", "Bob"), "Test Event", true);
+        ChickPkgLauncherBridge.savePackageMeta(tool, gameRoot, dataDir, pack, meta);
+        check(Files.isRegularFile(pack.resolve("chick-pkg.toml")), "meta-save must write chick-pkg.toml");
+        var loaded = ChickPkgLauncherBridge.loadPackageMeta(tool, gameRoot, dataDir, pack);
+        check(loaded.exists() && "launcher-pack".equals(loaded.id()) && "Launcher Pack".equals(loaded.name())
+                && "20250301-r1".equals(loaded.version()) && loaded.authors().equals(List.of("Alice", "Bob"))
+                && "Test Event".equals(loaded.event()) && loaded.preserveStagefile(),
+                "meta-save/meta-get round-trip mismatch: " + loaded);
+
+        var scan = ChickPkgLauncherBridge.scanLocalPackage(tool, gameRoot, dataDir, pack);
+        check("launcher-pack".equals(scan.id()) && "20250301-r1".equals(scan.version()), "scan-local metadata: " + scan);
+        check(scan.songCount() == 1 && scan.chartCount() == 1 && scan.audioCount() == 1, "scan-local counts: " + scan);
+        check(!scan.authoringState().isEmpty(), "scan-local must report authoring_state: " + scan);
     }
 
     private static void testResourceKeysPresent() {
@@ -402,7 +454,16 @@ public final class ChickPkgLauncherBridgeTest {
                 "CHICKPKG_SUBSCRIPTIONS", "CHICKPKG_NAME", "CHICKPKG_ADDRESS", "CHICKPKG_ADD",
                 "CHICKPKG_REMOVE", "CHICKPKG_SYNC", "CHICKPKG_UNPIN", "CHICKPKG_POLICY", "CHICKPKG_INCLUDE_BGA",
                 "CHICKPKG_PRESERVE_ORIG", "CHICKPKG_GATEWAY_FALLBACK", "CHICKPKG_SEEDING",
-                "CHICKPKG_SEEDING_NONE", "CHICKPKG_SEEDING_INSTALLED_ONLY", "CHICKPKG_SEEDING_FULL_PACK"
+                "CHICKPKG_SEEDING_NONE", "CHICKPKG_SEEDING_INSTALLED_ONLY", "CHICKPKG_SEEDING_FULL_PACK",
+                "CHICKPKG_PUBLISH_SECTION", "CHICKPKG_PUBLISH_DIR", "CHICKPKG_PUBLISH_BROWSE", "CHICKPKG_PUBLISH_SCAN",
+                "CHICKPKG_META_ID", "CHICKPKG_META_NAME", "CHICKPKG_META_VERSION", "CHICKPKG_META_AUTHORS",
+                "CHICKPKG_META_AUTHORS_HINT", "CHICKPKG_META_EVENT", "CHICKPKG_META_PRESERVE_STAGE",
+                "CHICKPKG_META_SAVE", "CHICKPKG_META_SAVED", "CHICKPKG_KEY_LABEL", "CHICKPKG_KEY_NEW",
+                "CHICKPKG_KEY_IMPORT", "CHICKPKG_KEY_DIALOG_TITLE", "CHICKPKG_KEY_NAME", "CHICKPKG_KEY_SCOPE",
+                "CHICKPKG_KEY_CREATED", "CHICKPKG_KEY_IMPORTED", "CHICKPKG_PUBLISH_IPNS", "CHICKPKG_PUBLISH_BUTTON",
+                "CHICKPKG_PUBLISH_CID", "CHICKPKG_PUBLISH_COPY", "CHICKPKG_PUBLISH_COPIED",
+                "CHICKPKG_PUBLISH_SUBSCRIBE", "CHICKPKG_PUBLISH_NO_META", "CHICKPKG_PUBLISH_SCAN_RESULT",
+                "CHICKPKG_PUBLISH_WARNINGS", "CHICKPKG_PUBLISH_DONE", "CHICKPKG_PUBLISH_IPNS_DONE"
         };
         for (Locale loc : new Locale[] { Locale.ROOT, Locale.JAPAN }) {
             ResourceBundle b = ResourceBundle.getBundle("resources.UIResources", loc);

@@ -99,7 +99,7 @@ final class ChickPkgLauncherBridge {
     /** Loads via {@code --cli config-get} when the plugin is installed, otherwise from the JSON fallback. */
     static Settings load(ToolRegistry.Tool tool, Path gameRoot, Path dataDir) throws IOException {
         if (tool == null) return load(dataDir);
-        String out = runPluginCli(tool, gameRoot, dataDir, "config-get", null, null, CLI_CONFIG_TIMEOUT);
+        String out = runPluginCli(tool, gameRoot, dataDir, "config-get", List.of(), null, CLI_CONFIG_TIMEOUT);
         JsonNode root = JSON.readTree(out);
         if (!root.path("ok").asBoolean(false)) {
             throw new IOException("chick-pkg config-get failed: " + root.path("error").asText(out));
@@ -114,7 +114,7 @@ final class ChickPkgLauncherBridge {
             return;
         }
         String payload = JSON_LINE.writeValueAsString(toWire(s));
-        String out = runPluginCli(tool, gameRoot, dataDir, "config-set", null, payload, CLI_CONFIG_TIMEOUT);
+        String out = runPluginCli(tool, gameRoot, dataDir, "config-set", List.of(), payload, CLI_CONFIG_TIMEOUT);
         JsonNode root = JSON.readTree(out);
         if (!root.path("ok").asBoolean(false)) {
             throw new IOException("chick-pkg config-set failed: " + root.path("error").asText(out));
@@ -436,16 +436,29 @@ final class ChickPkgLauncherBridge {
         return runPluginCli(tool, gameRoot, dataDir, cliAction, targetId, null, CLI_DEFAULT_TIMEOUT);
     }
 
-    /**
-     * Invokes chick-pkg --cli, optionally writing {@code stdinJson}, draining stdout and stderr
-     * concurrently with a bounded timeout.
-     */
     static String runPluginCli(
             ToolRegistry.Tool tool,
             Path gameRoot,
             Path dataDir,
             String cliAction,
             String targetId,
+            String stdinJson,
+            Duration timeout
+    ) throws IOException {
+        List<String> extra = targetId == null || targetId.isBlank() ? List.of() : List.of("--id", targetId);
+        return runPluginCli(tool, gameRoot, dataDir, cliAction, extra, stdinJson, timeout);
+    }
+
+    /**
+     * Invokes chick-pkg --cli with {@code extraArgs}, optionally writing {@code stdinJson}, draining
+     * stdout and stderr concurrently with a bounded timeout.
+     */
+    static String runPluginCli(
+            ToolRegistry.Tool tool,
+            Path gameRoot,
+            Path dataDir,
+            String cliAction,
+            List<String> extraArgs,
             String stdinJson,
             Duration timeout
     ) throws IOException {
@@ -458,10 +471,7 @@ final class ChickPkgLauncherBridge {
         baseCmd.add(dataDir.toAbsolutePath().normalize().toString());
         baseCmd.add("--game-dir");
         baseCmd.add(gameRoot.toAbsolutePath().normalize().toString());
-        if (targetId != null && !targetId.isBlank()) {
-            baseCmd.add("--id");
-            baseCmd.add(targetId);
-        }
+        if (extraArgs != null) baseCmd.addAll(extraArgs);
         ProcessBuilder pb = new ProcessBuilder(baseCmd);
         pb.directory(tool.directory().toFile());
         pb.redirectErrorStream(false);
@@ -528,6 +538,134 @@ final class ChickPkgLauncherBridge {
     private static void destroyProcessTree(Process p) {
         p.descendants().forEach(ProcessHandle::destroyForcibly);
         p.destroyForcibly();
+    }
+
+    // ---- publishing (keys, package metadata, scan, publish) --------------------------------
+
+    /** Upload of a large package to Kubo may take minutes; metadata/key/scan commands use {@link #CLI_CONFIG_TIMEOUT}. */
+    static final Duration CLI_PUBLISH_TIMEOUT = Duration.ofMinutes(10);
+
+    record KeyItem(String name, String scope, String ipnsId) {
+        @Override
+        public String toString() {
+            String id = ipnsId == null ? "" : ipnsId;
+            String shortIpns = id.length() > 12 ? id.substring(0, 12) + "…" : id;
+            return name + " [" + scope + "] (" + shortIpns + ")";
+        }
+    }
+
+    record PackageMeta(boolean exists, String id, String name, String version, List<String> authors,
+                       String event, boolean preserveStagefile) {}
+
+    record ScanSummary(String id, String name, String version, int songCount, int chartCount, int audioCount,
+                       int bgaCount, int otherCount, int ignoredCount, String authoringState, List<String> warnings) {}
+
+    record PublishResult(String id, String name, String version, String cid, String ipnsId, boolean ipnsPublished,
+                         int fileCount, long totalBytes, String keyName) {}
+
+    static List<KeyItem> listKeys(ToolRegistry.Tool tool, Path gameRoot, Path dataDir) throws IOException {
+        JsonNode root = cliJson(tool, gameRoot, dataDir, "key-list", List.of(), null, CLI_CONFIG_TIMEOUT);
+        List<KeyItem> keys = new ArrayList<>();
+        for (JsonNode k : root.path("keys")) {
+            KeyItem item = keyFromJson(k);
+            if (!item.name().isEmpty()) keys.add(item);
+        }
+        return keys;
+    }
+
+    static KeyItem generateKey(ToolRegistry.Tool tool, Path gameRoot, Path dataDir, String name, String scope)
+            throws IOException {
+        return keyFromJson(cliJson(tool, gameRoot, dataDir, "key-gen",
+                List.of("--name", name, "--scope", scope), null, CLI_CONFIG_TIMEOUT));
+    }
+
+    static KeyItem importKeyToKubo(ToolRegistry.Tool tool, Path gameRoot, Path dataDir, String name) throws IOException {
+        return keyFromJson(cliJson(tool, gameRoot, dataDir, "key-import-kubo",
+                List.of("--name", name), null, CLI_CONFIG_TIMEOUT));
+    }
+
+    static PackageMeta loadPackageMeta(ToolRegistry.Tool tool, Path gameRoot, Path dataDir, Path packageDir)
+            throws IOException {
+        JsonNode root = cliJson(tool, gameRoot, dataDir, "meta-get", dirArgs(packageDir), null, CLI_CONFIG_TIMEOUT);
+        List<String> authors = new ArrayList<>();
+        for (JsonNode a : root.path("authors")) {
+            if (a.isTextual() && !a.asText().isBlank()) authors.add(a.asText().trim());
+        }
+        return new PackageMeta(boolOr(root, "exists", false), textOr(root, "id", ""), textOr(root, "name", ""),
+                textOr(root, "version", ""), List.copyOf(authors), textOr(root, "event", ""),
+                boolOr(root, "preserve_stagefile", false));
+    }
+
+    /** Writes chick-pkg.toml through the plugin; returns the written path reported by the plugin. */
+    static String savePackageMeta(ToolRegistry.Tool tool, Path gameRoot, Path dataDir, Path packageDir, PackageMeta meta)
+            throws IOException {
+        ObjectNode payload = JSON_LINE.createObjectNode();
+        payload.put("id", nullToEmpty(meta.id()));
+        payload.put("name", nullToEmpty(meta.name()));
+        payload.put("version", nullToEmpty(meta.version()));
+        ArrayNode authors = payload.putArray("authors");
+        if (meta.authors() != null) meta.authors().forEach(authors::add);
+        payload.put("event", nullToEmpty(meta.event()));
+        payload.put("preserve_stagefile", meta.preserveStagefile());
+        JsonNode root = cliJson(tool, gameRoot, dataDir, "meta-save", dirArgs(packageDir),
+                JSON_LINE.writeValueAsString(payload), CLI_CONFIG_TIMEOUT);
+        return textOr(root, "path", "");
+    }
+
+    static ScanSummary scanLocalPackage(ToolRegistry.Tool tool, Path gameRoot, Path dataDir, Path packageDir)
+            throws IOException {
+        JsonNode root = cliJson(tool, gameRoot, dataDir, "scan-local", dirArgs(packageDir), null, CLI_CONFIG_TIMEOUT);
+        int chart = 0, audio = 0, bga = 0, other = 0;
+        for (JsonNode f : root.path("files")) {
+            switch (f.path("category").asText("")) {
+                case "chart" -> chart++;
+                case "audio" -> audio++;
+                case "bga" -> bga++;
+                default -> other++;
+            }
+        }
+        List<String> warnings = new ArrayList<>();
+        for (JsonNode w : root.path("warnings")) warnings.add(w.isTextual() ? w.asText() : w.toString());
+        return new ScanSummary(textOr(root, "id", ""), textOr(root, "name", ""), textOr(root, "version", ""),
+                root.path("song_dirs").size(), chart, audio, bga, other, root.path("ignored_count").asInt(0),
+                textOr(root, "authoring_state", ""), List.copyOf(warnings));
+    }
+
+    static PublishResult publishPackage(ToolRegistry.Tool tool, Path gameRoot, Path dataDir, Path packageDir,
+                                        String keyName, boolean publishIpns) throws IOException {
+        List<String> args = new ArrayList<>(dirArgs(packageDir));
+        args.add("--key");
+        args.add(keyName);
+        if (publishIpns) args.add("--ipns");
+        JsonNode root = cliJson(tool, gameRoot, dataDir, "publish", args, null, CLI_PUBLISH_TIMEOUT);
+        String cid = textOr(root, "cid", "");
+        if (cid.isEmpty()) throw new IOException("chick-pkg publish returned no CID");
+        return new PublishResult(textOr(root, "id", ""), textOr(root, "name", ""), textOr(root, "version", ""),
+                cid, textOr(root, "ipnsId", ""), boolOr(root, "ipnsPublished", false),
+                root.path("fileCount").asInt(0), root.path("totalBytes").asLong(0L), textOr(root, "keyName", keyName));
+    }
+
+    private static List<String> dirArgs(Path packageDir) {
+        return List.of("--dir", packageDir.toAbsolutePath().normalize().toString());
+    }
+
+    /** Runs a --cli action and returns its JSON object, failing unless {@code "ok":true}. */
+    private static JsonNode cliJson(ToolRegistry.Tool tool, Path gameRoot, Path dataDir, String action,
+                                    List<String> args, String stdinJson, Duration timeout) throws IOException {
+        String out = runPluginCli(tool, gameRoot, dataDir, action, args, stdinJson, timeout);
+        JsonNode root = JSON.readTree(out);
+        if (!root.path("ok").asBoolean(false)) {
+            throw new IOException("chick-pkg " + action + " failed: " + root.path("error").asText(out));
+        }
+        return root;
+    }
+
+    private static KeyItem keyFromJson(JsonNode k) {
+        return new KeyItem(textOr(k, "name", ""), textOr(k, "key_scope", ""), textOr(k, "ipns_id", ""));
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s.trim();
     }
 
     private static String textOr(JsonNode node, String key, String fallback) {

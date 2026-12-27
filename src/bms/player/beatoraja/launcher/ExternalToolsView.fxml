@@ -50,6 +50,43 @@
             <HBox alignment="CENTER_LEFT" spacing="8">
                 <Label text="%CHICKPKG_SEEDING"/><ComboBox fx:id="chickPkgSeeding" prefWidth="210"/>
             </HBox>
+            <!-- 5. Publish package -->
+            <Separator/>
+            <Label text="%CHICKPKG_PUBLISH_SECTION" style="-fx-font-weight: bold;"/>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="%CHICKPKG_PUBLISH_DIR"/>
+                <TextField fx:id="chickPkgPublishDir" HBox.hgrow="ALWAYS"/>
+                <Button fx:id="chickPkgPublishBrowse" text="%CHICKPKG_PUBLISH_BROWSE" onAction="#browseChickPkgPublishDir"/>
+                <Button fx:id="chickPkgPublishScan" text="%CHICKPKG_PUBLISH_SCAN" onAction="#scanChickPkgPublishDir"/>
+            </HBox>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="%CHICKPKG_META_ID"/><TextField fx:id="chickPkgMetaId" prefWidth="130"/>
+                <Label text="%CHICKPKG_META_NAME"/><TextField fx:id="chickPkgMetaName" HBox.hgrow="ALWAYS"/>
+                <Label text="%CHICKPKG_META_VERSION"/><TextField fx:id="chickPkgMetaVersion" prefWidth="80"/>
+            </HBox>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="%CHICKPKG_META_AUTHORS"/><TextField fx:id="chickPkgMetaAuthors" promptText="%CHICKPKG_META_AUTHORS_HINT" HBox.hgrow="ALWAYS"/>
+                <Label text="%CHICKPKG_META_EVENT"/><TextField fx:id="chickPkgMetaEvent" prefWidth="120"/>
+                <CheckBox fx:id="chickPkgMetaPreserveStage" text="%CHICKPKG_META_PRESERVE_STAGE"/>
+                <Button fx:id="chickPkgMetaSave" text="%CHICKPKG_META_SAVE" onAction="#saveChickPkgMeta"/>
+            </HBox>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="%CHICKPKG_KEY_LABEL"/>
+                <ComboBox fx:id="chickPkgPublishKey" prefWidth="240"/>
+                <Button fx:id="chickPkgNewKey" text="%CHICKPKG_KEY_NEW" onAction="#createChickPkgKey"/>
+                <Button fx:id="chickPkgImportKey" text="%CHICKPKG_KEY_IMPORT" onAction="#importChickPkgKey"/>
+            </HBox>
+            <HBox alignment="CENTER_LEFT" spacing="12">
+                <CheckBox fx:id="chickPkgPublishIpns" text="%CHICKPKG_PUBLISH_IPNS"/>
+                <Button fx:id="chickPkgPublishBtn" text="%CHICKPKG_PUBLISH_BUTTON" onAction="#publishChickPkg"/>
+            </HBox>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="%CHICKPKG_PUBLISH_CID"/>
+                <TextField fx:id="chickPkgPublishedCid" editable="false" HBox.hgrow="ALWAYS"/>
+                <Button fx:id="chickPkgCopyCid" text="%CHICKPKG_PUBLISH_COPY" onAction="#copyChickPkgCid"/>
+                <Button fx:id="chickPkgAddPublishedSub" text="%CHICKPKG_PUBLISH_SUBSCRIBE" onAction="#addPublishedChickPkgSubscription"/>
+            </HBox>
+            <Label fx:id="chickPkgPublishStatus" wrapText="true"/>
         </VBox>
         <Separator/>
         <Label text="%TOOL_PREVIEW" style="-fx-font-weight: bold;"/>
