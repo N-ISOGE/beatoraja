@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "id": "chick-pkg",
+  "name": "chick-pkg",
+  "version": "0.1.0",
+  "lifecycle": "persistent",
+  "capabilities": {
+    "song.download": [1],
+    "library.notify": [1]
+  },
+  "rpc": {
+    "protocol": [1],
+    "command": {
+      "windows": ["${java}", "-cp", "lib/*", "chickpkg.Main", "--stdio"],
+      "macos": ["${java}", "-cp", "lib/*", "chickpkg.Main", "--stdio"],
+      "linux": ["${java}", "-cp", "lib/*", "chickpkg.Main", "--stdio"]
+    }
+  }
+}
