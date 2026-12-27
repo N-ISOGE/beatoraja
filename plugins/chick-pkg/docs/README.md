@@ -2,6 +2,8 @@
 
 ## English
 
+To publish a package, select **Open GUI** in the launcher or run `java -cp "lib/*" chickpkg.Main --gui`. For scripts use `--cli publish --dir ./my-pack --key my-key [--ipns] [--lifetime 8760h]`. See the [Publishing Guide](publishing.md).
+
 `chick-pkg` is an external song downloader plugin (`tools/chick-pkg/`) for beatoraja that fetches, incrementally updates, and pins BMS song packages through a standard local IPFS Kubo HTTP RPC node (`/api/v0/*`).
 
 ### Install & Setup
@@ -66,6 +68,8 @@ Deselect `chick-pkg` in External Tools and delete `tools/chick-pkg/` (and option
 
 ## 日本語
 
+公開にはランチャーの **Open GUI** または `--gui` を使います。`--cli publish` の手順は[公開ガイド](publishing.md)を参照してください。
+
 `chick-pkg` は、ローカルの標準 IPFS Kubo HTTP RPC ノード（`/api/v0/*`）を通じて BMS 楽曲パッケージを取得・差分更新・ピン管理する beatoraja 外部ダウンローダープラグイン（`tools/chick-pkg/`）です。
 
 ### 導入手順
@@ -79,6 +83,8 @@ Deselect `chick-pkg` in External Tools and delete `tools/chick-pkg/` (and option
 ---
 
 ## 한국어
+
+런처의 **Open GUI** 또는 `--gui`로 게시 도구를 엽니다. `--cli publish` 사용법은 [게시 가이드](publishing.md)를 참고하세요.
 
 `chick-pkg`는 로컬 표준 IPFS Kubo HTTP RPC 노드(`/api/v0/*`)를 통해 BMS 악보 패키지를 취득·증분 갱신·핀 관리하는 beatoraja 외부 곡 다운로더 플러그인(`tools/chick-pkg/`)입니다.
 

@@ -39,6 +39,7 @@ public final class ChickPkgTestSuite {
         run("Nested packages and ignore rules", ChickPkgTestSuite::testBoundaries);
         run("Signing, crypto agility and subpackage chains", ChickPkgTestSuite::testSignatures);
         run("CLI public output and verification exit status", ChickPkgTestSuite::testAuthorCli);
+        run("Publisher metadata, multipart upload, IPNS and subscriptions", ChickPkgTestSuite::testPublisher);
         run("Kubo key recovery and node states", ChickPkgTestSuite::testKeyRecovery);
         run("Signed sync, failed jobs and trust continuity", ChickPkgTestSuite::testSignedSync);
         run("Remote TOML, reload, seeding, BGA states and controls", ChickPkgTestSuite::testPolicies);
@@ -362,6 +363,98 @@ public final class ChickPkgTestSuite {
                     && "DIRTY".equals(dirty.get("authoring_state")), "verify invalid");
         } finally {
             WalUpdater.deleteTree(root);
+        }
+    }
+
+    private static void testPublisher() throws Exception {
+        Path data = Files.createTempDirectory("publisher");
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            Path pack = Files.createDirectory(data.resolve("pack"));
+            Path song = Files.createDirectory(pack.resolve("[artist] ★Song★"));
+            Path chart = Files.writeString(song.resolve("chart.bms"), "#TITLE Test\n");
+            Files.writeString(pack.resolve(".DS_Store"), "excluded");
+            var authors = List.of("Team \"A\"", "作者\\B");
+            String event = "Event #1\nFinal";
+            String revision = ChickPkgToml.parse(META).version;
+            Path toml = PackagePublisher.writeMetadataToml(pack, "test-pack", "Test", revision,
+                    authors, event, false);
+            Files.writeString(toml, "\n[ignore]\npatterns = [\"*.tmp\"]\n", StandardOpenOption.APPEND);
+            Files.writeString(pack.resolve("hidden.tmp"), "excluded");
+            PackagePublisher.writeMetadataToml(pack, "test-pack", "Test", revision + ".2", authors, event, false);
+            var meta = ChickPkgToml.parse(Files.readString(toml));
+            check(meta.id.equals("test-pack") && meta.name.equals("Test") && meta.version.equals(revision + ".2")
+                    && meta.authors.equals(authors) && meta.event.equals(event) && !meta.preserveStagefile
+                    && meta.ignorePatterns.equals(List.of("*.tmp")), "metadata round trip");
+            expectThrows(IOException.class, "invalid id", () -> PackagePublisher.writeMetadataToml(
+                    pack, "Bad", "Test", meta.version, authors, event, true));
+            var key = ChickPkgKeyStore.generateKey(data, "author", ChickPkgToml.KeyScope.publisher);
+            var calls = new CopyOnWriteArrayList<String>();
+            String prefix = "/proxy/api/v0/";
+            server.createContext(prefix, ex -> {
+                String method = ex.getRequestURI().getPath().substring(prefix.length());
+                var q = parseQuery(ex.getRequestURI().getRawQuery());
+                String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                calls.add(method);
+                if (!"POST".equals(ex.getRequestMethod())) { sendText(ex, 405, ""); return; }
+                switch (method) {
+                    case "add" -> {
+                        if (!"true".equals(first(q, "wrap-with-directory")) || !"1".equals(first(q, "cid-version"))
+                                || !"true".equals(first(q, "raw-leaves")) || !"true".equals(first(q, "pin"))
+                                || !"size-1048576".equals(first(q, "chunker"))
+                                || !body.contains("filename=\"%5Bartist%5D%20%E2%98%85Song%E2%98%85/chart.bms\"")
+                                || !body.contains("#TITLE Test") || !body.contains("filename=\"chick-pkg.sig.json\"")
+                                || !body.contains("filename=\"chick-pkg.toml\"") || body.contains(".DS_Store")
+                                || body.contains("hidden.tmp") || body.contains("excluded")) {
+                            sendText(ex, 400, "unexpected upload"); return;
+                        }
+                        sendText(ex, 200, "{\"Name\":\"chart.bms\",\"Hash\":\"leaf\"}\n"
+                                + "{\"Name\":\"\",\"Hash\":\"" + ROOT_CID + "\"}");
+                    }
+                    case "key/list" -> sendText(ex, 200, "{\"Keys\":[]}");
+                    case "key/import" -> sendText(ex, body.contains("BEGIN PRIVATE KEY") ? 200 : 400,
+                            MiniJson.stringify(Map.of("Id", key.ipnsId())));
+                    case "name/publish" -> sendText(ex, ("/ipfs/" + ROOT_CID).equals(first(q, "arg"))
+                            && "author".equals(first(q, "key")) && "8760h".equals(first(q, "lifetime")) ? 200 : 400,
+                            MiniJson.stringify(Map.of("Name", key.ipnsId())));
+                    default -> sendText(ex, 404, "");
+                }
+            });
+            server.start();
+            var cfg = new ChickPkgConfig();
+            cfg.kuboEndpoint = "http://127.0.0.1:" + server.getAddress().getPort() + "/proxy/";
+            cfg.save(data);
+            var messages = new ArrayList<String>();
+            var result = PackagePublisher.publish(data, data, pack, "author", true, null,
+                    new KuboClient.CancellationToken(), messages::add);
+            check(calls.equals(List.of("add", "key/list", "key/import", "name/publish")), "publish sequence");
+            check(result.cid().equals(ROOT_CID) && result.ipnsPublished() && result.ipnsId().equals(key.ipnsId())
+                    && messages.contains("1 chart.bms") && result.fileCount() == 3
+                    && result.totalBytes() == Files.size(chart) + Files.size(toml)
+                    + Files.size(pack.resolve(PackageSigner.SIG_FILE_NAME)), "published package");
+            calls.clear();
+            var output = MiniJson.parseObject(cli(data, 0, "publish", "--dir", pack.toString(), "--key", "author"));
+            check(Boolean.TRUE.equals(output.get("ok")) && ROOT_CID.equals(output.get("cid"))
+                    && Boolean.FALSE.equals(output.get("ipnsPublished")) && calls.equals(List.of("add")),
+                    "CID-only CLI publish");
+            try (var client = new PackageService(data, data).openKubo()) {
+                var cancelled = new KuboClient.CancellationToken();
+                cancelled.cancel();
+                expectThrows(KuboClient.CancelledException.class, "cancel upload",
+                        () -> client.addDirectory(pack, List.of("chick-pkg.toml"), true, cancelled, null));
+                expectThrows(IOException.class, "reject traversal",
+                        () -> client.addDirectory(pack, List.of("../config.toml"), true, null, null));
+                check(calls.equals(List.of("add")), "no request on cancellation or invalid input");
+            }
+            PackagePublisher.addCidSubscription(data, meta.id, meta.name, ROOT_CID);
+            check(ChickPkgConfig.load(data).subscriptions.size() == 1, "subscription added");
+            String updated = "b" + "a".repeat(58);
+            PackagePublisher.addCidSubscription(data, meta.id, "Updated", updated);
+            check(ChickPkgConfig.load(data).subscriptions.equals(List.of(
+                    new ChickPkgConfig.Subscription(meta.id, "Updated", updated, true))), "subscription replaced");
+        } finally {
+            server.stop(0);
+            WalUpdater.deleteTree(data);
         }
     }
 

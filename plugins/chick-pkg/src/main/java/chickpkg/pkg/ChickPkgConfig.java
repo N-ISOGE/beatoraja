@@ -224,11 +224,16 @@ public final class ChickPkgConfig {
 
     public void save(Path dataDir) throws IOException {
         try (var lock = acquireDataLock(dataDir)) {
-            writeAtomicDurable(dataDir.resolve("config.toml"), MiniToml.stringify(toMap(null)));
-            updateSubscriptions(State.load(dataDir), dataDir);
+            saveLocked(dataDir);
         } catch (Exception e) {
             throw new IOException(e.getMessage(), e);
         }
+    }
+
+    // Caller holds the data lock throughout the read-modify-write operation.
+    void saveLocked(Path dataDir) throws IOException {
+        writeAtomicDurable(dataDir.resolve("config.toml"), MiniToml.stringify(toMap(null)));
+        updateSubscriptions(State.load(dataDir), dataDir);
     }
 
     public Path resolveIpfsRoot(Path gameBaseDir) {

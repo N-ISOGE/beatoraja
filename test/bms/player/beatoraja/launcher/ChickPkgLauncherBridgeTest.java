@@ -358,7 +358,8 @@ public final class ChickPkgLauncherBridgeTest {
                 throw new AssertionError("ToolRegistry discovery failed: " + entries);
             }
             ToolRegistry.Tool tool = entries.get(0).tool();
-            check(tool.gui().isEmpty(), "chick-pkg tool.json must omit gui");
+            check(tool.gui().isPresent() && tool.gui().get().contains("--gui"),
+                    "chick-pkg tool.json must expose --gui launcher");
             ToolSettings.check(tool, false, new String[] { ipfsRoot.toString() }, "fast");
 
             String statusJson = ChickPkgLauncherBridge.runPluginCli(tool, gameRoot, dataDir, "status", null);

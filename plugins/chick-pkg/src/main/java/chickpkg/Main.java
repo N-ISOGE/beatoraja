@@ -8,6 +8,8 @@ import chickpkg.pkg.BgaClassifier;
 import chickpkg.json.MiniJson;
 import chickpkg.pkg.ChickPkgConfig;
 import chickpkg.pkg.PackageService;
+import chickpkg.pkg.PackagePublisher;
+import chickpkg.gui.PublisherGui;
 import chickpkg.rpc.StdioDaemon;
 
 import java.io.IOException;
@@ -19,7 +21,8 @@ import java.util.*;
 /**
  * Entrypoint for chick-pkg:
  * - --stdio : protocol v1 persistent JSON-RPC 2.0 daemon
- * - --cli <version-check|status|sync|unpin|config-get|config-set|scan-local|key-gen|key-list|key-import-kubo|sign|verify-sig> [--dir <path>] : one-shot commands invoked by launcher embedded UI
+ * - --gui : standalone publisher
+ * - --cli : one-shot commands
  */
 public final class Main {
 
@@ -31,6 +34,7 @@ public final class Main {
         Path dataDir = ChickPkgConfig.defaultDataDir();
         Path gameBaseDir = inferGameBaseDir();
         boolean stdio = false;
+        boolean gui = false;
         String cliCommand = null;
         String targetId = null;
         Path scanDir = null;
@@ -40,7 +44,9 @@ public final class Main {
             String option = args[i];
             switch (option) {
                 case "--stdio" -> stdio = true;
-                case "--data-dir", "--game-dir", "--cli", "--name", "--key", "--scope", "--trusted", "--dir", "--id" -> {
+                case "--gui" -> gui = true;
+                case "--ipns" -> options.put(option, "true");
+                case "--data-dir", "--game-dir", "--cli", "--name", "--key", "--scope", "--trusted", "--dir", "--id", "--lifetime" -> {
                     if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
                         rawOut.println(MiniJson.stringify(Map.of("ok", false, "error", "Missing option value: " + option)));
                         System.exit(2);
@@ -63,6 +69,10 @@ public final class Main {
         }
 
         try {
+            if (gui) {
+                PublisherGui.launch(dataDir, gameBaseDir);
+                return;
+            }
             if (stdio) {
                 new StdioDaemon(dataDir, gameBaseDir, System.in, rawOut, System.err).run();
                 return;
@@ -71,7 +81,8 @@ public final class Main {
                 runCli(cliCommand, targetId, scanDir, dataDir, gameBaseDir, rawOut, options);
                 return;
             }
-            System.err.println("Usage: chickpkg.Main --stdio | --cli <version-check|status|sync|unpin|config-get|config-set|scan-local|key-gen|key-list|key-import-kubo|sign|verify-sig> [--id <id>] [--data-dir <dir>] [--game-dir <dir>]");
+            System.err.println("Usage: chickpkg.Main --stdio | --gui | --cli <version-check|status|sync|unpin|config-get|config-set|scan-local|key-gen|key-list|key-import-kubo|sign|verify-sig|publish> [--id <id>] [--data-dir <dir>] [--game-dir <dir>]");
+            System.err.println("  --cli publish --dir <path> --key <name> [--ipns] [--lifetime 8760h]");
             System.exit(2);
         } catch (Exception e) {
             Map<String, Object> err = new LinkedHashMap<>();
@@ -117,6 +128,15 @@ public final class Main {
                 }
                 resp.put("ok", true);
                 resp.putAll(key.toPublicMap());
+            }
+            case "publish" -> {
+                if (scanDir == null || options.getOrDefault("--key", "").isBlank())
+                    throw new IOException("--dir and --key are required for publish");
+                var result = PackagePublisher.publish(dataDir, gameBaseDir, scanDir, options.get("--key"),
+                        options.containsKey("--ipns"), options.get("--lifetime"),
+                        new KuboClient.CancellationToken(), System.err::println);
+                resp.put("ok", true);
+                resp.putAll(result.toMap());
             }
             case "sign" -> {
                 if (scanDir == null) throw new IOException("--dir is required");

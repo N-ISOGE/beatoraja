@@ -1,5 +1,19 @@
 # Publishing Guide
 
+## Built-in Publisher
+
+Select **Open GUI** for chick-pkg in the launcher or run `java -cp "lib/*" chickpkg.Main --gui` from the installed tool folder. Check the RPC endpoint, browse to the package, save any metadata edits and review the scan. Saving rewrites TOML formatting and comments. Choose or create a signing key, then select **Sign Only** or **Sign & Upload to Kubo**. **Add to Subscriptions** saves the returned CID for this package ID.
+
+For the same sign-and-upload flow from the command line, use an existing signing key.
+
+```sh
+java -cp "lib/*" chickpkg.Main --cli publish --dir ./my-pack --key my-key
+```
+
+The publisher streams the classified files and signature to Kubo and pins the wrapped directory. Read the root `cid` from stdout JSON. Progress goes to stderr. Keep the folder unchanged during upload.
+
+IPNS is opt-in. Check **Publish to IPNS** or append `--ipns` (optionally `--lifetime 8760h`, the default). If needed, the publisher imports the private signing key into Kubo before publishing. Use a trusted loopback node or authenticated HTTPS with a Bearer token. Each key has one IPNS name, so use separate keys for independently updated names.
+
 ## 1. Prepare the Package Folder
 
 1. Put your songs under one folder. Grouping folders are fine; chart folders are found from chart files at any depth.

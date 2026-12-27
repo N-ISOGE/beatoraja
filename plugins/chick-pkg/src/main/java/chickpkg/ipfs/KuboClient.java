@@ -5,6 +5,9 @@ import chickpkg.json.MiniJson;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.FilterInputStream;
+import java.io.UncheckedIOException;
+import java.util.function.BiConsumer;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -343,6 +346,99 @@ public final class KuboClient implements AutoCloseable {
         throw new IOException("Invalid key import response");
     }
 
+    public String addDirectory(Path rootDir, List<String> relativePaths, boolean pin,
+            CancellationToken cancel, BiConsumer<Integer, String> progress) throws IOException {
+        CancellationToken token = cancel == null ? new CancellationToken() : cancel;
+        String boundary = "chickpkg-" + UUID.randomUUID();
+        List<HttpRequest.BodyPublisher> parts = new ArrayList<>();
+        for (String relative : relativePaths) {
+            token.throwIfCancelled();
+            String path = PathSafety.normalizeRelativePath(relative);
+            Path file = PathSafety.resolveContained(rootDir, path);
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Expected a regular file: " + path);
+            String encoded = enc(path).replace("%2F", "/").replace("+", "%20")
+                    .replace("*", "%2A").replace("%7E", "~");
+            parts.add(HttpRequest.BodyPublishers.ofString("--" + boundary
+                    + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + encoded
+                    + "\"\r\nContent-Type: application/octet-stream\r\n\r\n"));
+            // concat subscribes sequentially, so only one file is open at a time.
+            parts.add(HttpRequest.BodyPublishers.ofInputStream(() -> {
+                try {
+                    token.throwIfCancelled();
+                    Path current = PathSafety.resolveContained(rootDir, path);
+                    return new FilterInputStream(Files.newInputStream(current, LinkOption.NOFOLLOW_LINKS)) {
+                        @Override public int read(byte[] bytes, int off, int len) throws IOException {
+                            token.throwIfCancelled();
+                            return super.read(bytes, off, len);
+                        }
+                    };
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }));
+            parts.add(HttpRequest.BodyPublishers.ofString("\r\n"));
+        }
+        parts.add(HttpRequest.BodyPublishers.ofString("--" + boundary + "--\r\n"));
+        // Kubo can wait for the entire upload before returning response headers.
+        Duration timeout = Duration.ofHours(24);
+        var base = buildPost("/api/v0/add?wrap-with-directory=true&cid-version=1&raw-leaves=true"
+                + "&chunker=size-1048576&pin=" + pin, timeout);
+        var request = HttpRequest.newBuilder(base, (k, v) -> true)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.concat(parts.toArray(HttpRequest.BodyPublisher[]::new))).build();
+        var response = sendStream(request, token, timeout);
+        try (InputStream body = response.body()) {
+            checkStreamErrorHeaders(response);
+            AddResponse lines = new AddResponse(progress);
+            streamWithWatchdog(body, token, lines::accept);
+            lines.finishLine();
+            token.throwIfCancelled();
+            if (lines.root == null || lines.root.isBlank()) throw new IOException("Missing Kubo root CID");
+            return lines.root;
+        }
+    }
+
+    private static final class AddResponse {
+        private final ByteArrayOutputStream line = new ByteArrayOutputStream();
+        private final BiConsumer<Integer, String> progress;
+        private int index;
+        private String root;
+
+        AddResponse(BiConsumer<Integer, String> progress) { this.progress = progress; }
+
+        void accept(byte[] bytes, int length) throws IOException {
+            for (int i = 0; i < length; i++) {
+                if (bytes[i] == '\n') finishLine();
+                else if (line.size() >= 1024 * 1024) throw new IOException("Oversized Kubo add response line");
+                else line.write(bytes[i]);
+            }
+        }
+
+        void finishLine() throws IOException {
+            String json = line.toString(StandardCharsets.UTF_8);
+            line.reset();
+            if (json.isBlank()) return;
+            try {
+                var entry = MiniJson.parseObject(json);
+                String name = MiniJson.asString(entry, "Name");
+                if (name == null) throw new IOException("Missing Kubo add entry name");
+                if (name.isEmpty()) root = MiniJson.asString(entry, "Hash");
+                if (progress != null) progress.accept(++index, name);
+            } catch (IllegalArgumentException e) {
+                throw new IOException("Invalid Kubo add response", e);
+            }
+        }
+    }
+
+    public String namePublish(String cid, String keyName, String lifetime) throws IOException {
+        var result = postJson("/api/v0/name/publish?arg=" + enc("/ipfs/" + cid)
+                + "&key=" + enc(keyName) + "&lifetime=" + enc(lifetime), DEFAULT_RESOLVE_TIMEOUT);
+        String name = MiniJson.asString(result, "Name");
+        if (name == null || name.isBlank()) throw new IOException("Missing published IPNS name");
+        return name;
+    }
+
     public void keyRemove(String keyName) throws IOException {
         var res = sendRaw(buildPost("/api/v0/key/rm?arg=" + enc(keyName), controlTimeout));
         String msg = res.body().toLowerCase(Locale.ROOT);
@@ -620,11 +716,15 @@ public final class KuboClient implements AutoCloseable {
     }
 
     private HttpResponse<InputStream> sendStream(HttpRequest req, CancellationToken cancel) throws IOException {
+        return sendStream(req, cancel, controlTimeout);
+    }
+
+    private HttpResponse<InputStream> sendStream(HttpRequest req, CancellationToken cancel, Duration headerTimeout) throws IOException {
         if (cancel != null) cancel.throwIfCancelled();
         CompletableFuture<HttpResponse<InputStream>> fut = http.sendAsync(req, HttpResponse.BodyHandlers.ofInputStream());
         AutoCloseable reg = cancel == null ? () -> {} : cancel.onCancel(() -> fut.cancel(true));
         try {
-            HttpResponse<InputStream> res = fut.get(controlTimeout.toMillis() + 1000, TimeUnit.MILLISECONDS);
+            HttpResponse<InputStream> res = fut.get(headerTimeout.toMillis() + 1000, TimeUnit.MILLISECONDS);
             if (res.statusCode() != 200) {
                 ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
                 try (InputStream body = res.body()) {
@@ -683,12 +783,12 @@ public final class KuboClient implements AutoCloseable {
                 }
             }
             if (timedOut.get()) {
-                throw new IOException("Kubo /api/v0/cat stream stalled beyond " + streamIdleTimeout.toMillis() + " ms");
+                throw new IOException("Kubo stream stalled beyond " + streamIdleTimeout.toMillis() + " ms");
             }
             if (cancel != null) cancel.throwIfCancelled();
         } catch (IOException e) {
             if (timedOut.get()) {
-                throw new IOException("Kubo /api/v0/cat stream stalled beyond " + streamIdleTimeout.toMillis() + " ms", e);
+                throw new IOException("Kubo stream stalled beyond " + streamIdleTimeout.toMillis() + " ms", e);
             }
             if (cancel != null && cancel.isCancelled()) throw new CancelledException();
             throw e;
