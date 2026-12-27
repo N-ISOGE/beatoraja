@@ -122,6 +122,27 @@ final class GlyphProvider {
     }
 
     /**
+     * 主・代替フォントからグリフを探し、見つからなければ同じ packer で欠落記号を解決する。
+     * Resolves a glyph from primary/fallback fonts, falling back to a missing marker via the same packer.
+     */
+    Result resolveOrMarker(int codePoint, GlyphPacker packer) {
+        return resolveOrMarker(codePoint, false, packer);
+    }
+
+    Result resolveOrMarker(int codePoint, boolean fallbackOnly, GlyphPacker packer) {
+        Result resolved = resolve(codePoint, fallbackOnly, packer);
+        if (resolved.glyph != null) {
+            return resolved;
+        }
+        Result marker = resolveMissingMarker(packer);
+        if (marker.glyph != null) {
+            return marker;
+        }
+        return new Result(resolved.kind == Kind.CANDIDATE_FAILED || marker.kind == Kind.CANDIDATE_FAILED
+                ? Kind.CANDIDATE_FAILED : Kind.MISSING, null);
+    }
+
+    /**
      * ラスタ化が FreeType のグリフ枠を使う前に、フォントごとの詰め込みを準備する。
      * スキン固有の主フォントがある場合はそれを先に試し、続いて {@link SkinFontSource#getFallbackCandidates(int)} の
      * 区間インデックス優先順(スキン指定代替 → 共通代替の区間所有者 → 次点候補)で試す。
