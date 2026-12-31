@@ -39,6 +39,7 @@ import bms.player.beatoraja.select.bar.SongBar;
 import bms.player.beatoraja.skin.MockTextureEnvironment;
 import bms.player.beatoraja.skin.Skin;
 import bms.player.beatoraja.skin.SkinHeader;
+import bms.player.beatoraja.skin.SkinLoader;
 import bms.player.beatoraja.skin.SkinPropertyMapper;
 import bms.player.beatoraja.skin.SkinType;
 import bms.player.beatoraja.skin.lua.SkinLuaAccessor;
@@ -65,6 +66,8 @@ public final class SkinPreviewSandboxTest {
 		previewPausesSeeksAndRewinds();
 		resultScenariosChangeTheScore();
 		courseScenarioFailsMidway();
+		restrictedPreviewLoadsBundledLuaSkins();
+		restrictedPreviewSharesImagesOnlyInsideTheSkinRoot();
 		System.out.println("SkinPreviewSandboxTest: OK");
 	}
 
@@ -603,6 +606,66 @@ public final class SkinPreviewSandboxTest {
 			check(timer.isTimerOn(TIMER_FULLCOMBO_2P), "2P full combo timer");
 			check(player.getBattleGaugeLog() != null && player.getBattleGaugeLog()[0].size > 0, "2P gauge log");
 			context.dispose();
+		} finally {
+			Gdx.files = oldFiles;
+		}
+	}
+
+	/** 標準の Lua スキンは親フォルダ(skin/default)の画像を使う。制限付きプレビューでも同じ内容で読み込める */
+	private static void restrictedPreviewLoadsBundledLuaSkins() throws Exception {
+		for (var entry : java.util.Map.of("decide/decide", SkinType.DECIDE, "play/play7", SkinType.PLAY_7KEYS,
+				"result/result", SkinType.RESULT).entrySet()) {
+			final String path = "skin/default/" + entry.getKey() + ".luaskin";
+			final int normal = previewObjects(new Config(), entry.getValue(), path, false);
+			check(normal > 0, "loads without the restriction: " + path);
+			eq(previewObjects(new Config(), entry.getValue(), path, true), normal, "loads with the restriction: " + path);
+		}
+	}
+
+	/** 画像はスキンルート内の別フォルダからも読めるが、ルートの外は読めない。Lua の直接アクセスはスキンフォルダ内だけ */
+	private static void restrictedPreviewSharesImagesOnlyInsideTheSkinRoot() throws Exception {
+		final Path base = Files.createTempDirectory("preview-shared-image").toRealPath();
+		try {
+			final Path root = base.resolve("skin");
+			final Path own = Files.createDirectories(root.resolve("own"));
+			final Path shared = Files.createDirectories(root.resolve("shared"));
+			Files.copy(Path.of("skin/default/system.png"), shared.resolve("image.png"));
+			Files.copy(Path.of("skin/default/system.png"), base.resolve("outside.png"));
+			final Config config = new Config();
+			config.setSkinpath(root.toString().replace('\\', '/'));
+			final Path skin = own.resolve("main.luaskin");
+			final String definition = "assert(io.open('../shared/image.png','rb')==nil, 'Lua must stay in the skin folder'); "
+					+ "assert(skin_config==nil or skin_config.get_path('../shared/image.png')~=nil, 'shared paths can be named'); "
+					+ "return {type=6, name='t', w=1280, h=720, source={{id=0, path='%s'}}, "
+					+ "image={{id='i', src=0, x=0, y=0, w=8, h=8}}, destination={{id='i', dst={{x=0, y=0, w=8, h=8}}}}}";
+			Files.writeString(skin, definition.formatted("../shared/image.png"));
+			check(previewObjects(config, SkinType.DECIDE, skin.toString(), true) > 0, "image inside the skin root");
+			Files.writeString(skin, definition.formatted("../../outside.png"));
+			check(previewObjects(config, SkinType.DECIDE, skin.toString(), true) <= 0, "image outside the skin root");
+		} finally {
+			delete(base);
+		}
+	}
+
+	/** プレビューとして読み込んだスキンのオブジェクト数。読み込めなければ -1 */
+	private static int previewObjects(Config config, SkinType type, String path, boolean restricted) throws Exception {
+		GdxNativesLoader.load();
+		final var oldFiles = Gdx.files;
+		Gdx.files = new Lwjgl3Files();
+		try (var gl = new MockTextureEnvironment()) {
+			config.setAudioConfig(new AudioConfig());
+			final MainController main = allocate(MainController.class);
+			set(main, MainController.class, "config", config);
+			final PreviewContext context = new PreviewContext(new AtomicLong(1_000_000_000L)::get,
+					new PlayerResource(null, config, new PlayerConfig()), new IntMap<>());
+			return PreviewGuard.call(context.sandbox(), () -> {
+				final MainState demo = PreviewStates.create(main, context, type);
+				final Skin skin = SkinLoader.loadConfigurationPreview(demo, type, new SkinConfig(path), restricted);
+				if (skin == null) return -1;
+				final int count = skin.getAllSkinObjects().length;
+				skin.dispose();
+				return count;
+			});
 		} finally {
 			Gdx.files = oldFiles;
 		}

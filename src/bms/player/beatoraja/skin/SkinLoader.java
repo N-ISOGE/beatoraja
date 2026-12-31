@@ -129,8 +129,9 @@ public abstract class SkinLoader {
         try {
             Path root = Path.of(config.getSkinpath()).toAbsolutePath().normalize();
             Path entry = SkinPathPolicy.requireInside(root, Path.of(skinConfig.getPath()));
-            Path assetRoot = entry.toString().toLowerCase(Locale.ROOT).endsWith(".lr2skin") ? root : entry.getParent();
-            previewSkinRoot.set(assetRoot);
+            // 画像などの素材はスキンルート内で共有できる。Lua の直接アクセスはスキンのフォルダ内に限る。
+            // Images and fonts may be shared below the skin root; Lua itself stays in the skin's own folder.
+            previewSkinRoot.set(root);
             return load(state, type, skinConfig, false, entry.getParent());
         } catch (java.io.IOException | InvalidPathException e) {
             return null;
@@ -237,7 +238,7 @@ public abstract class SkinLoader {
                 imagefile = new File(imagepath.substring(0, imagepath.lastIndexOf('/') + 1) + name);
             }
         }
-        if (previewSkinRoot.get() != null && !imagefile.getPath().contains("*")) requirePreviewPath(imagefile.toPath());
+        if (previewSkinRoot.get() != null && !imagefile.getPath().contains("*")) imagefile = requirePreviewPath(imagefile.toPath()).toFile();
         return imagefile;
     }
 
@@ -245,31 +246,30 @@ public abstract class SkinLoader {
         return previewSkinRoot.get();
     }
 
-    protected static void requirePreviewPath(Path path) {
+    /** Returns the checked form: ".." after a link would resolve to another place in the file system. */
+    protected static Path requirePreviewPath(Path path) {
         Path root = previewSkinRoot.get();
-        if (root == null) return;
+        if (root == null) return path;
         try {
-            SkinPathPolicy.requireInside(root, path);
+            return SkinPathPolicy.requireInside(root, path);
         } catch (java.io.IOException e) {
             throw new IllegalArgumentException("Skin preview resource outside the allowed root", e);
         }
     }
 
     /**
-     * 制限付きプレビューでは、スキンフォルダに加えてインストール先の font/ にある TTF/OTF だけを読み取り用に許可する。
+     * 制限付きプレビューでは、スキンルートに加えてインストール先の font/ にある TTF/OTF だけを読み取り用に許可する。
      * A restricted preview may also read TTF/OTF files below the installation's font/ folder.
      */
     protected static Path requirePreviewFontPath(Path path) {
         if (previewSkinRoot.get() != null && SkinFontSource.isScalablePath(path.toString())) {
             try {
-                // Return the checked form: ".." after a link would resolve to another place in the file system.
                 return SkinPathPolicy.requireInside(Path.of("font"), path);
             } catch (java.io.IOException outsideFontFolder) {
-                // Not an installed font; the skin folder check below decides.
+                // Not an installed font; the skin root check below decides.
             }
         }
-        requirePreviewPath(path);
-        return path;
+        return requirePreviewPath(path);
     }
 
     public static Texture getTexture(String path, boolean usecim) {
@@ -322,7 +322,7 @@ public abstract class SkinLoader {
         final PixmapResourcePool resource = context.resource;
         if (context.previewRoot != null) {
             try {
-                SkinPathPolicy.requireInside(context.previewRoot, Path.of(path));
+                path = SkinPathPolicy.requireInside(context.previewRoot, Path.of(path)).toString();
             } catch (java.io.IOException | InvalidPathException e) {
                 java.util.logging.Logger.getGlobal().warning("Skin preview resource outside the allowed root: " + path);
                 return null;

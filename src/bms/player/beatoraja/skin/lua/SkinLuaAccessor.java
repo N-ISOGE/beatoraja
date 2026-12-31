@@ -2,6 +2,7 @@ package bms.player.beatoraja.skin.lua;
 
 import java.util.function.Supplier;
 import java.io.ByteArrayInputStream;
+import bms.player.beatoraja.skin.SkinLoader;
 import bms.player.beatoraja.skin.SkinPathPolicy;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -1201,8 +1202,10 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 			public LuaValue call(LuaValue value) {
 				String file = filePathGetter.apply(value.tojstring());
 				if (sandboxRoot != null) {
+					// A path shared below the skin root may be named, but io and require still stay in the skin folder.
+					Path previewRoot = SkinLoader.previewSkinRoot();
 					try {
-						SkinPathPolicy.requireInside(sandboxRoot, Path.of(file));
+						SkinPathPolicy.requireInside(previewRoot != null ? previewRoot : sandboxRoot, Path.of(file));
 					} catch (IOException | java.nio.file.InvalidPathException e) {
 						return LuaValue.NIL;
 					}
