@@ -438,12 +438,7 @@ public final class SkinTextFont extends SkinText {
         }
 
         private BitmapFont.Glyph createMissingGlyph(int mappedCodePoint) {
-            if (session == null) {
-                return null;
-            }
-            BitmapFont.Glyph glyph = glyphProvider.resolveMissingMarker(
-                    (raster, renderedCodePoint) -> session.pack(raster, renderedCodePoint, mappedCodePoint)).glyph;
-            return glyph != null ? glyph : session.packMissingBox(mappedCodePoint);
+            return session != null ? session.missingGlyph(glyphProvider, mappedCodePoint) : null;
         }
     }
 

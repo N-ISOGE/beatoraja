@@ -50,6 +50,8 @@ final class FontSession {
     private static long nextGeneration;
     private final long generation = ++nextGeneration;
     private boolean disposed;
+    /** 今の代替ページに詰めた欠落記号。まだなければ null。 / The missing marker packed on the current fallback pages; null until needed. */
+    private BitmapFont.Glyph missingMarker;
 
     private FontSession(FreeTypeFontGenerator.FreeTypeFontParameter parameter, BitmapFont font, PixmapPacker packer,
             FallbackAtlas fallbackAtlas) {
@@ -231,6 +233,7 @@ final class FontSession {
         fallbackAtlas = FallbackAtlas.acquire(parameter, previous);
         startedOnEmptyAtlas = fallbackAtlas.isEmpty();
         fallbackRegions.clear();
+        missingMarker = null;
         if (font != null) {
             font.getRegions().truncate(fallbackPageOffset);
             for (BitmapFont.Glyph[] glyphPage : font.getData().glyphs) {
@@ -298,8 +301,26 @@ final class FontSession {
         }
     }
 
+    /**
+     * どのフォントにもない文字に表示するグリフ。欠落記号は一度だけ詰め、どの文字にも同じ場所を指す複製を返す。
+     * The glyph shown for a character that no font has. The marker is packed once, and every character gets a copy that
+     * points at the same place.
+     */
+    BitmapFont.Glyph missingGlyph(GlyphProvider provider, int mappedCodePoint) {
+        if (!isLive()) throw new IllegalStateException("Retired font session");
+        if (missingMarker == null) {
+            missingMarker = provider.resolveMissingMarker(
+                    (raster, renderedCodePoint) -> pack(raster, renderedCodePoint, mappedCodePoint)).glyph;
+            if (missingMarker == null) missingMarker = packMissingBox(mappedCodePoint);
+            if (missingMarker == null) return null;
+        }
+        BitmapFont.Glyph glyph = BitmapFontLoader.BitmapFontDataCopy.copyGlyph(missingMarker);
+        glyph.id = mappedCodePoint;
+        return glyph;
+    }
+
     /** どのフォントにもないコードポイント用に中抜きの四角を描く。 / Draws a hollow box for a code point that no font has. */
-    BitmapFont.Glyph packMissingBox(int mappedCodePoint) {
+    private BitmapFont.Glyph packMissingBox(int mappedCodePoint) {
         if (!isLive()) throw new IllegalStateException("Retired font session");
         int height = Math.max(8, parameter.size);
         int width = Math.max(6, Math.round(height * 0.75f));
