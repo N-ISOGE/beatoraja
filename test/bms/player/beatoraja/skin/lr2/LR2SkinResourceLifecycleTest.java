@@ -10,11 +10,12 @@ import bms.player.beatoraja.Resolution;
 import bms.player.beatoraja.skin.MockTextureEnvironment;
 import bms.player.beatoraja.skin.Skin;
 import bms.player.beatoraja.skin.SkinHeader;
+import bms.player.beatoraja.skin.SkinLoader;
 import com.badlogic.gdx.utils.IntIntMap;
 
 /** Tests cleanup when an LR2 skin file cannot be read. */
 public final class LR2SkinResourceLifecycleTest {
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws Exception {
         Path directory = Files.createTempDirectory("lr2-skin-resource-test");
         try (var gl = new MockTextureEnvironment()) {
             var header = new SkinHeader();
@@ -42,7 +43,51 @@ public final class LR2SkinResourceLifecycleTest {
             Files.delete(directory);
         }
         verifyIncludeState();
+        verifyRestrictedPreviewIndexes();
         System.out.println("LR2SkinResourceLifecycleTest passed");
+    }
+
+    /** Images and fonts refused by a restricted preview must keep their list index. */
+    private static void verifyRestrictedPreviewIndexes() throws Exception {
+        Path directory = Files.createTempDirectory("lr2-preview-index-test").toRealPath();
+        Path main = directory.resolve("main.lr2skin");
+        String outside = directory.resolveSibling("outside").toString().replace('\\', '/');
+        var field = SkinLoader.class.getDeclaredField("previewSkinRoot");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var previewRoot = (ThreadLocal<Path>) field.get(null);
+        try {
+            Files.writeString(main, "#IMAGE," + outside + ".png\n#IMAGE,LR2files\\Theme/missing.png\n"
+                    + "#LR2FONT," + outside + ".lr2font\n#LR2FONT,LR2files\\Theme/missing.lr2font\n");
+            var header = new SkinHeader();
+            header.setSourceResolution(Resolution.HD);
+            header.setDestinationResolution(Resolution.HD);
+            var config = new Config();
+            config.setSkinpath(directory.toString().replace('\\', '/'));
+            var skin = new Skin(header);
+            try {
+                var loader = new LR2SkinCSVLoader<Skin>(Resolution.HD, config) {
+                    @Override
+                    public Skin loadSkin(MainState state, SkinHeader ignored, IntIntMap options) throws IOException {
+                        loadSkin0(skin, main, state, options);
+                        return skin;
+                    }
+                };
+                loader.skin = skin;
+                previewRoot.set(directory);
+                loader.loadSkin(null, header, new IntIntMap());
+                if (loader.imagelist.size != 2 || loader.fontlist.size != 2) {
+                    throw new AssertionError("Refused resources must keep their index: images="
+                            + loader.imagelist.size + " fonts=" + loader.fontlist.size);
+                }
+            } finally {
+                previewRoot.remove();
+                skin.dispose();
+            }
+        } finally {
+            Files.deleteIfExists(main);
+            Files.deleteIfExists(directory);
+        }
     }
 
     private static void verifyIncludeState() throws IOException {

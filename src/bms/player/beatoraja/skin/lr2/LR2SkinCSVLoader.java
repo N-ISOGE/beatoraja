@@ -88,7 +88,11 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 		addCommandWord(new CommandWord("IMAGE") {
 			@Override
 			public void execute(String[] str) {
-				final File imagefile = LR2SkinLoader.getPath(skinpath, str[1], filemap);
+				final File imagefile = getListedPath(str[1]);
+				if (imagefile == null) {
+					imagelist.add(null);
+					return;
+				}
 				if (imagefile.exists()) {
 					boolean isMovie = false;
 					final String lowerName = imagefile.getName().toLowerCase(Locale.ROOT);
@@ -126,7 +130,11 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 		addCommandWord(new CommandWord("LR2FONT") {
 			@Override
 			public void execute(String[] str) {
-				final File imagefile = LR2SkinLoader.getPath(skinpath, str[1], filemap);
+				final File imagefile = getListedPath(str[1]);
+				if (imagefile == null) {
+					fontlist.add(null);
+					return;
+				}
 				if (imagefile.exists()) {
 					LR2FontLoader font = new LR2FontLoader(usecim);
 					try {
@@ -786,6 +794,19 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 	Array<Object> imagesetarray = new Array<>();
 
 	int stretch = -1;
+
+	/**
+	 * 制限付きプレビューで範囲外なら null を返す。呼び出し側は空き番号を入れ、後続の番号をずらさない。
+	 * Returns null when a restricted preview refuses the path; callers add an empty entry so later indexes do not shift.
+	 */
+	private File getListedPath(String path) {
+		try {
+			return LR2SkinLoader.getPath(skinpath, path, filemap);
+		} catch (IllegalArgumentException e) {
+			Logger.getGlobal().warning("Skin preview resource outside the allowed root: " + path);
+			return null;
+		}
+	}
 
 	private void readInclude(String name) {
 		boolean parentSkip = skip;

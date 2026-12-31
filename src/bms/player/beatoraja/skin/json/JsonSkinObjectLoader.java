@@ -658,13 +658,11 @@ public abstract class JsonSkinObjectLoader<S extends Skin> {
 					List<String> vectorFallbacks = new ArrayList<>();
 					if (font.fallback != null) {
 						for (int i = 0; i < font.fallback.length; i++) {
-							if (font.fallback[i] == null || font.fallback[i].path == null) {
+							if (font.fallback[i] == null || font.fallback[i].path == null
+									|| SkinTextBitmap.isBitmapFontPath(font.fallback[i].path)) {
 								continue;
 							}
-							String fb = skinPath.getParent().resolve(font.fallback[i].path).toString();
-							if (!SkinTextBitmap.isBitmapFontPath(fb)) {
-								vectorFallbacks.add(fb);
-							}
+							vectorFallbacks.add(loader.resolveFontPath(skinPath, font.fallback[i].path).toString());
 						}
 					}
 					// スキンが指定した TTF などの代替だけを渡す。共通代替フォントは SkinFontSource(指定がなければ共有の共通供給元)が後ろに付ける。
