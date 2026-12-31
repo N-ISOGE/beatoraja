@@ -271,12 +271,7 @@ public final class SystemFontFactory {
                         (raster, renderedCodePoint) -> session.pack(raster, renderedCodePoint, ch));
                 BitmapFont.Glyph resolved = result.glyph;
                 if (resolved == null) {
-                    GlyphProvider.Result markerResult = glyphProvider.resolveMissingMarker(
-                            (raster, renderedCodePoint) -> session.pack(raster, renderedCodePoint, ch));
-                    resolved = markerResult.glyph;
-                }
-                if (resolved == null) {
-                    resolved = session.packMissingBox(ch);
+                    resolved = session.missingGlyph(glyphProvider, ch);
                 }
                 if (resolved != null) {
                     setGlyph(ch, resolved);
@@ -341,12 +336,7 @@ public final class SystemFontFactory {
                         (raster, renderedCp) -> session.pack(raster, renderedCp, codePoint));
                 BitmapFont.Glyph resolved = result != null ? result.glyph : null;
                 if (resolved == null) {
-                    GlyphProvider.Result markerResult = glyphProvider.resolveMissingMarker(
-                            (raster, renderedCp) -> session.pack(raster, renderedCp, codePoint));
-                    resolved = markerResult != null ? markerResult.glyph : null;
-                }
-                if (resolved == null) {
-                    resolved = session.packMissingBox(codePoint);
+                    resolved = session.missingGlyph(glyphProvider, codePoint);
                 }
                 if (resolved != null) {
                     supplementaryGlyphs.put(codePoint, resolved);
