@@ -4,7 +4,6 @@ import java.util.function.Supplier;
 import java.io.ByteArrayInputStream;
 import bms.player.beatoraja.skin.SkinLoader;
 import bms.player.beatoraja.skin.SkinPathPolicy;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
@@ -122,7 +121,7 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 		sandbox.load(new StringLib());
 		sandbox.load(new CoroutineLib());
 		sandbox.load(new MathLib());
-		sandbox.load(new SandboxIoLib(sandboxRoot));
+		sandbox.load(new RestrictedIoLib(sandboxRoot));
 		LoadState.install(sandbox);
 		LuaC.install(sandbox);
 		return sandbox;
@@ -161,156 +160,27 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 		}
 	}
 
-	private static class SandboxIoLib extends IoLib {
-		private final Path root;
-
-		private SandboxIoLib(Path root) {
-			this.root = root;
-		}
-
-		@Override
-		protected File wrapStdin() {
-			return new SandboxFile(new byte[0]);
-		}
-
-		@Override
-		protected File wrapStdout() {
-			return new SandboxFile();
-		}
-
-		@Override
-		protected File wrapStderr() {
-			return new SandboxFile();
-		}
-
-		@Override
-		protected File openFile(String filename, boolean readMode, boolean appendMode, boolean updateMode, boolean binaryMode) throws IOException {
-			Path path = SkinPathPolicy.resolve(root, filename);
-			if (readMode) return new SandboxFile(SkinPathPolicy.read(path, MAX_FILE_BYTES));
-			return new SandboxFile();
-		}
-
-		@Override
-		protected File tmpFile() {
-			return new SandboxFile();
-		}
-
-		@Override
-		protected File openProgram(String prog, String mode) throws IOException {
-			throw new IOException("Lua sandbox popen is not allowed");
-		}
-
-		private class SandboxFile extends File {
-			private byte[] data;
-			private int pos;
-			private boolean closed;
-			private final ByteArrayOutputStream output;
-
-			private SandboxFile() {
-				this.data = new byte[0];
-				this.output = new ByteArrayOutputStream();
-			}
-
-			private SandboxFile(byte[] data) {
-				this.data = data;
-				this.output = null;
-			}
-
-			@Override
-			public void write(LuaString string) throws IOException {
-				checkClosed();
-				if (output != null) {
-					if (string.m_length > MAX_FILE_BYTES - output.size()) throw new IOException("Lua output too large");
-					output.write(string.m_bytes, string.m_offset, string.m_length);
-				}
-			}
-
-			@Override
-			public void flush() throws IOException {
-				checkClosed();
-			}
-
-			@Override
-			public boolean isstdfile() {
-				return false;
-			}
-
-			@Override
-			public void close() {
-				closed = true;
-			}
-
-			@Override
-			public boolean isclosed() {
-				return closed;
-			}
-
-			@Override
-			public int seek(String option, int bytecount) throws IOException {
-				checkClosed();
-				int base = switch (option) {
-					case "set" -> 0;
-					case "cur" -> pos;
-					case "end" -> data.length;
-					default -> throw new IOException("invalid seek option: " + option);
-				};
-				pos = Math.max(0, Math.min(data.length, base + bytecount));
-				return pos;
-			}
-
-			@Override
-			public void setvbuf(String mode, int size) {
-			}
-
-			@Override
-			public int remaining() throws IOException {
-				checkClosed();
-				return Math.max(0, data.length - pos);
-			}
-
-			@Override
-			public int peek() throws IOException {
-				checkClosed();
-				if (pos >= data.length) {
-					return -1;
-				}
-				return data[pos] & 0xff;
-			}
-
-			@Override
-			public int read() throws IOException {
-				checkClosed();
-				if (pos >= data.length) {
-					return -1;
-				}
-				return data[pos++] & 0xff;
-			}
-
-			@Override
-			public int read(byte[] bytes, int offset, int length) throws IOException {
-				checkClosed();
-				if (pos >= data.length) {
-					return -1;
-				}
-				int readLength = Math.min(length, data.length - pos);
-				System.arraycopy(data, pos, bytes, offset, readLength);
-				pos += readLength;
-				return readLength;
-			}
-
-			private void checkClosed() throws IOException {
-				if (closed) {
-					throw new IOException("file is closed");
-				}
-			}
-		}
-	}
-
 	private static class RestrictedIoLib extends IoLib {
 		private Path root;
+		/** Set for a sandbox accessor, whose writes never reach the disk even when no preview is active. */
+		private final PreviewSandbox isolated;
+
+		private RestrictedIoLib() {
+			isolated = null;
+		}
+
+		private RestrictedIoLib(Path root) {
+			this.root = root;
+			isolated = new PreviewSandbox();
+		}
 
 		private void setRoot(Path root) {
 			this.root = root;
+		}
+
+		private PreviewSandbox preview() {
+			final PreviewSandbox current = PreviewGuard.current();
+			return current != null ? current : isolated;
 		}
 
 		@Override
@@ -331,7 +201,7 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 		@Override
 		protected File openFile(String filename, boolean readMode, boolean appendMode, boolean updateMode, boolean binaryMode) throws IOException {
 			Path path = resolve(filename);
-			final PreviewSandbox preview = PreviewGuard.current();
+			final PreviewSandbox preview = preview();
 			if (preview != null) {
 				return openPreviewFile(preview, path, filename, readMode, appendMode, updateMode);
 			}
@@ -381,8 +251,11 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 
 		@Override
 		protected File tmpFile() throws IOException {
-			if (PreviewGuard.isActive()) {
-				return new OverlayFile(new byte[0], null, false);
+			final PreviewSandbox preview = preview();
+			if (preview != null) {
+				final OverlayFile file = new OverlayFile(new byte[0], null, false);
+				file.commit(preview);
+				return file;
 			}
 			Path root = requireRoot();
 			return new RestrictedFile(new RandomAccessFile(Files.createTempFile(root, "lua-", ".tmp").toFile(), "rw"));
@@ -398,7 +271,7 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 		}
 
 		private Path requireRoot() throws IOException {
-			if (root != null && Files.isSymbolicLink(root)) {
+			if (isolated == null && root != null && Files.isSymbolicLink(root)) {
 				throw new IOException("Lua skin symbolic link access denied: " + root);
 			}
 			return SkinPathPolicy.requireInside(root, root);
@@ -447,6 +320,10 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 				}
 				if (string.m_length > MAX_FILE_BYTES - pos) throw new IOException("Lua output too large");
 				final int end = pos + string.m_length;
+				// A temporary file has no path in the sandbox, so its size is counted here.
+				if (path == null && preview != null && !preview.reserve(Math.max(length, end) - length)) {
+					throw new IOException("Lua preview output too large");
+				}
 				if (end > data.length) {
 					data = java.util.Arrays.copyOf(data, (int) Math.min(MAX_FILE_BYTES, Math.max(end, data.length * 2L + 16)));
 				}
@@ -468,6 +345,7 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 
 			@Override
 			public void close() {
+				if (!closed && path == null && preview != null) preview.reserve(-length);
 				closed = true;
 			}
 
@@ -679,24 +557,19 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 			private byte[] data;
 			private int pos;
 			private boolean closed;
-			private final ByteArrayOutputStream output;
 
 			private MemoryFile() {
 				this.data = new byte[0];
-				this.output = new ByteArrayOutputStream();
 			}
 
 			private MemoryFile(byte[] data) {
 				this.data = data;
-				this.output = null;
 			}
 
+			/** Standard output is never read back, so it is not kept. */
 			@Override
 			public void write(LuaString string) throws IOException {
 				checkClosed();
-				if (output != null) {
-					output.write(string.m_bytes, string.m_offset, string.m_length);
-				}
 			}
 
 			@Override

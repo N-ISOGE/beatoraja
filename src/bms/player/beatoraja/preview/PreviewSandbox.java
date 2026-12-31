@@ -45,6 +45,15 @@ public final class PreviewSandbox {
 		return true;
 	}
 
+	/** 名前のない一時ファイルの容量を合計に加える(負の値で返す)。上限を超えるなら加えずに false を返す */
+	public synchronized boolean reserve(int bytes) {
+		if (totalBytes + bytes > MAX_TOTAL_BYTES) {
+			return false;
+		}
+		totalBytes += bytes;
+		return true;
+	}
+
 	public int fileCount() {
 		return files.size();
 	}

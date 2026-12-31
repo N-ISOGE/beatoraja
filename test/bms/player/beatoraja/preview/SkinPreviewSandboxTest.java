@@ -55,6 +55,7 @@ public final class SkinPreviewSandboxTest {
 		sideEffectsAreBlocked();
 		luaIoWritesStayInMemory();
 		luaPreviewOutputIsBounded();
+		restrictedLuaIoUsesTheSameVirtualFiles();
 		luaMainStateWritesAreBlocked();
 		demoDecideLoopsFromZero();
 		fixturesAreDeterministic();
@@ -193,6 +194,33 @@ public final class SkinPreviewSandboxTest {
 			eq(sandbox.readFile(root.resolve("a.bin")).length, 8 * 1024 * 1024, "per-file cap keeps the earlier writes");
 			try (Stream<Path> files = Files.list(root)) {
 				eq((int) files.count(), 0, "nothing on disk");
+			}
+		} finally {
+			delete(root);
+		}
+	}
+
+	/** 制限付きプレビューの io も仮想ファイルを使う。更新モードの書き込みを保持し、合計の上限も同じ */
+	private static void restrictedLuaIoUsesTheSameVirtualFiles() throws Exception {
+		final Path root = Files.createTempDirectory("restricted-lua-io");
+		try {
+			Files.writeString(root.resolve("real.txt"), "real");
+			final String update = "local u=assert(io.open('real.txt','r+')); assert(u:write('R')); u:close(); "
+					+ "local a=assert(io.open('real.txt','a+')); assert(a:write('+')); a:close(); "
+					+ "local r=assert(io.open('real.txt','r')); assert(r:read('*a')=='Real+', 'updates are kept'); r:close(); "
+					+ "assert(io.open('../outside.txt','w')==nil)";
+			PreviewGuard.run(new PreviewSandbox(), () -> new SkinLuaAccessor(false, root).exec(update));
+			// PreviewGuard の外でもディスクには書かない
+			new SkinLuaAccessor(false, root).exec(update);
+			PreviewGuard.run(new PreviewSandbox(), () -> new SkinLuaAccessor(false, root).exec(
+					"local s=string.rep('x', 4*1024*1024); local n=0; "
+					+ "for i=1,6 do local g=assert(io.open('f'..i..'.bin','w')); if g:write(s) then n=n+1 end; g:close() end; "
+					+ "local t={}; for i=1,4 do t[i]=assert(io.tmpfile()); if t[i]:write(s) then n=n+1 end end; "
+					+ "assert(n==8, 'files written: '..n); "
+					+ "t[1]:close(); assert(t[4]:write(s), 'closing a temporary file frees its share')"));
+			check(Files.readString(root.resolve("real.txt")).equals("real"), "real file untouched");
+			try (Stream<Path> files = Files.list(root)) {
+				eq((int) files.count(), 1, "nothing new on disk");
 			}
 		} finally {
 			delete(root);
