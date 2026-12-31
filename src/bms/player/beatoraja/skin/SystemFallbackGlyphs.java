@@ -424,6 +424,9 @@ final class SystemFallbackGlyphs {
             this.key = key;
             this.keepWhenIdle = keepWhenIdle;
             this.packer = FontSession.createPacker(style);
+            // 送信済みのページへは足したグリフの矩形だけを送る(ミップマップは使わない)。
+            // Once a page is uploaded, send only the rectangle of each added glyph (these pages use no mipmaps).
+            this.packer.setPackToTexture(true);
         }
 
         /** スタイルと供給元の組を借りる。なければ作る。 / Borrows the pair for a style and source, creating it when missing. */

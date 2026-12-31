@@ -275,6 +275,7 @@ val regressionClasses = listOf(
     "bms.player.beatoraja.BulkHashLookupTest",
     "bms.player.beatoraja.skin.property.AssignedLanePropertyTest",
     "bms.player.beatoraja.skin.property.PlayerNotReadyPropertyTest",
+    "bms.player.beatoraja.skin.FallbackUploadTest",
     "bms.player.beatoraja.skin.FallbackOrderTest",
     "bms.player.beatoraja.skin.BitmapTextRunsTest",
     "bms.player.beatoraja.skin.FontLifetimeTest",
