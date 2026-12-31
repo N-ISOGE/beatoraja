@@ -64,8 +64,8 @@ public final class DiscordWebhook {
     private static JsonValue scoreCard(AbstractResult result) {
         ScoreData score = result.getNewScore();
         if (score == null) return null;
-        String title = (StringPropertyFactory.getStringProperty(STRING_TABLE_LEVEL).get(result) + " "
-                + StringPropertyFactory.getStringProperty(STRING_FULLTITLE).get(result)).strip();
+        String title = (Objects.toString(StringPropertyFactory.getStringProperty(STRING_TABLE_LEVEL).get(result), "") + " "
+                + Objects.toString(StringPropertyFactory.getStringProperty(STRING_FULLTITLE).get(result), "")).strip();
         int end = title.offsetByCodePoints(0, Math.min(256, title.codePointCount(0, title.length())));
         return scoreCard(title.isEmpty() ? "beatoraja" : title.substring(0, end),
                 "**Scoring Rule:** " + (result instanceof MusicResult music
