@@ -809,8 +809,6 @@ public final class SkinTextBitmap extends SkinText {
 			public void fillStyle(FreeTypeFontGenerator.FreeTypeFontParameter param) {
 				param.borderWidth = 0;
 				param.borderColor = Color.BLACK;
-				param.shadowOffsetX = param.shadowOffsetY = 0;
-				param.shadowColor = Color.BLACK;
 				param.size = (int) Math.max(1, getOriginalSize());
 
 				// 1. 縁取りはスキン文字の outline 設定に従う / Outline follows the skin text's outline settings
@@ -825,13 +823,9 @@ public final class SkinTextBitmap extends SkinText {
 					param.borderColor = outlineC;
 				}
 
-				// 2. 影はスキン文字の shadow 設定に従う / Shadow follows the skin text's shadow settings
-				Vector2 shadowOff = getShadowOffset();
-				if (shadowOff != null && !shadowOff.isZero()) {
-					param.shadowOffsetX = (int) shadowOff.x;
-					param.shadowOffsetY = (int) shadowOff.y;
-					param.shadowColor = getShadowColor() != null ? getShadowColor() : Color.DARK_GRAY;
-				}
+				// 2. 影は描画時に別に描き、グリフには焼き込まないのでスタイルに入れない(影だけが違う文字はページを共有する)。
+				// The shadow is a separate draw pass, not part of the glyph, so it is not part of the style: texts that
+				// differ only in shadow share their pages.
 
 				// 3. フィルタ / Filtering
 				param.minFilter = Texture.TextureFilter.Linear;
