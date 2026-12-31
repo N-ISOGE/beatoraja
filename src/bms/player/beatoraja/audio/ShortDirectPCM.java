@@ -50,7 +50,7 @@ public class ShortDirectPCM extends PCM<ByteBuffer> {
 			default -> throw new IOException(loader.bitsPerSample + " bits per samples isn't supported");			
 		}
 		
-		return new ShortDirectPCM(loader.channels, loader.sampleRate, 0, bytes * 8 / (loader.bitsPerSample), sample);
+		return new ShortDirectPCM(loader.channels, loader.sampleRate, 0, bytes / (loader.bitsPerSample / 8), sample);
 		// System.out.println(p.toString() + " : " + (System.nanoTime() -
 		// time));
 	}
@@ -131,12 +131,9 @@ public class ShortDirectPCM extends PCM<ByteBuffer> {
 	 * @return トリミングしたPCM
 	 */
 	public ShortDirectPCM slice(long starttime, long duration) {
-		if (duration == 0 || starttime + duration > ((long) this.len) * 1000000 / (sampleRate * channels)) {
-			duration = Math.max(((long) this.len) * 1000000 / (sampleRate * channels) - starttime, 0);
-		}
-
-		final int start = (int) ((starttime * sampleRate / 1000000) * channels);
-		int length = (int) ((duration * sampleRate / 1000000) * channels);
+		final int[] range = sliceRange(starttime, duration);
+		final int start = range[0];
+		int length = range[1];
 //		final int orglength = length;
 		while(length > channels) {
 			boolean zero = true;
