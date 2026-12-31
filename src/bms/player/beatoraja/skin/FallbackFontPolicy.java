@@ -6,6 +6,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -54,6 +55,8 @@ public final class FallbackFontPolicy {
 	private static final Logger LOGGER = Logger.getGlobal();
 
 	private static List<String> globalFallbacks;
+	/** 開けなかった共通代替フォントのパス。 / Paths of global fallback fonts that failed to open. */
+	private static final Set<String> unreadable = new HashSet<>();
 
 	private FallbackFontPolicy() {
 	}
@@ -256,9 +259,22 @@ public final class FallbackFontPolicy {
 		return globalFallbacks;
 	}
 
+	/**
+	 * 開けなかった共通代替フォントを覚える。共通代替フォントは一度だけ読むので、再起動まで試し直さない。
+	 * Remembers a global fallback that failed to open. Globals are read once, so it is not tried again until a restart.
+	 */
+	static synchronized void markUnreadable(String path) {
+		unreadable.add(path);
+	}
+
+	static synchronized boolean isUnreadable(String path) {
+		return unreadable.contains(path);
+	}
+
 	/** キャッシュした共通一覧を捨てる。試験専用。 / Forgets the cached global list. Test use only. */
 	static synchronized void reset() {
 		globalFallbacks = null;
+		unreadable.clear();
 	}
 
 	/**

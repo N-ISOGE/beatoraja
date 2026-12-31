@@ -55,6 +55,7 @@ public final class FontLifetimeTest {
         activeAtlasRenewal(args.length == 0 ? "font/VL-Gothic-Regular.ttf" : args[0]);
         faceIndexLeases();
         sharedGlobalChoice();
+        brokenGlobalTriedOnce();
         generatorLeases();
         samePathReplacement();
         shutdownWithoutApp();
@@ -128,6 +129,51 @@ public final class FontLifetimeTest {
         second.dispose();
         drain();
         check(global.isAvailable() && global.getGenerator() == main, "disposing skin sources leaves the global choice alone");
+    }
+
+    /**
+     * 開けない共通代替フォントは一度だけ試して一度だけ警告し、ほかの共通代替フォントは使える。起動時に決まった並びを一度記録する。
+     * A global fallback that cannot be opened is tried and reported once, and the other globals still work. The order
+     * chosen at startup is logged once.
+     */
+    private static void brokenGlobalTriedOnce() throws Exception {
+        SystemFallbackGlyphs.resetGlobalSource();
+        drain();
+        Path broken = Files.createDirectories(Path.of("build/font-lifetime")).resolve("broken-global.ttf");
+        Files.write(broken, new byte[] { 0, 1, 0, 0, 9, 9, 9, 9 });
+        List<String> messages = new ArrayList<>();
+        java.util.logging.Handler log = new java.util.logging.Handler() {
+            @Override public void publish(java.util.logging.LogRecord record) { messages.add(record.getMessage()); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        java.util.logging.Logger.getGlobal().addHandler(log);
+        String previous = System.setProperty(FallbackFontPolicy.PROPERTY, broken.toString());
+        FallbackFontPolicy.reset();
+        try {
+            // 共通供給元より先に作った供給元も試し直さない。 / A source created before the global one does not try it again either.
+            for (int i = 0; i < 5; i++) {
+                SkinFontSource source = new SkinFontSource("skin/missing" + i + ".ttf", new String[0]);
+                check(!source.getFallbackCandidates('A').isEmpty(), "the other global fonts work beside a broken one");
+                source.dispose();
+            }
+            check(messages.stream().filter(m -> m.contains("broken-global.ttf")).count() == 1, "a broken global font is reported once");
+            check(messages.stream().filter(m -> m.startsWith("Global fallback fonts in order: ")).count() == 1,
+                    "the global order is logged once");
+            SkinFontSource declared = new SkinFontSource((String) null, new String[] { broken.toString() });
+            declared.isAvailable();
+            declared.dispose();
+            check(messages.stream().filter(m -> m.contains("broken-global.ttf")).count() == 2,
+                    "a font the skin declares itself is still tried");
+        } finally {
+            java.util.logging.Logger.getGlobal().removeHandler(log);
+            if (previous == null) System.clearProperty(FallbackFontPolicy.PROPERTY);
+            else System.setProperty(FallbackFontPolicy.PROPERTY, previous);
+            SystemFallbackGlyphs.resetGlobalSource();
+            FallbackFontPolicy.reset();
+            drain();
+            Files.deleteIfExists(broken);
+        }
     }
 
     private static void scaleRestore() {

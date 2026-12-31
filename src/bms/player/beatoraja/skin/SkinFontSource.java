@@ -219,21 +219,25 @@ public final class SkinFontSource implements Disposable {
 		var skinLoaded = 0;
 		for (var index = 0; index < fallbackFontPaths.length; index++) {
 			var fallbackPath = fallbackFontPaths[index];
-			if (fallbackPath == null || fallbackPath.isEmpty()) {
+			var global = index >= skinFallbackCount;
+			if (fallbackPath == null || fallbackPath.isEmpty() || global && FallbackFontPolicy.isUnreadable(fallbackPath)) {
 				continue;
 			}
 			try {
 				// スキンが指定したフォントはそのまま、共通代替フォントは可変なら決めた太さで開く。
 				// Skin-declared fonts open as they are; global fallbacks open at the chosen weight when variable.
-				leases[size] = index < skinFallbackCount ? FontGeneratorPool.acquire(fallbackPath)
+				leases[size] = !global ? FontGeneratorPool.acquire(fallbackPath)
 						: FontGeneratorPool.acquire(fallbackPath, 0, FallbackFontPolicy.GLOBAL_WEIGHT);
 				coverage.put(leases[size].generator(), leases[size].coverage());
 				size++;
-				if (index < skinFallbackCount) {
+				if (!global) {
 					skinLoaded = size;
 				}
 			} catch (GdxRuntimeException e) {
 				Logger.getGlobal().warning("Fallback skin font load failed: " + fallbackPath + " - " + e.getMessage());
+				if (global) {
+					FallbackFontPolicy.markUnreadable(fallbackPath);
+				}
 			}
 		}
 		if (size == 0) {
@@ -256,6 +260,9 @@ public final class SkinFontSource implements Disposable {
 			var globals = Arrays.asList(generators).subList(skinLoaded, size);
 			globalChoice = FallbackFontPolicy.GlobalChoice.build(
 					FallbackFontPolicy.preferLocale(globals, coverage::get, Locale.getDefault()), coverage::get);
+			if (shared == this) {
+				Logger.getGlobal().info("Global fallback fonts in order: " + globalChoice.fonts());
+			}
 		}
 		if (globalChoice != null) {
 			var globals = globalChoice.fonts();
