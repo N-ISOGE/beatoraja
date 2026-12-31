@@ -12,8 +12,9 @@ import java.util.function.IntFunction;
 public final class PcmSliceBoundaryTest {
     private PcmSliceBoundaryTest() { }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         keySoundCreationFailure();
+        largeDirectPcmLength();
         check("ShortPCM", channels -> {
             short[] samples = new short[1000 * channels];
             Arrays.fill(samples, (short) 1);
@@ -55,6 +56,19 @@ public final class PcmSliceBoundaryTest {
             }
         } finally {
             com.badlogic.gdx.Gdx.audio = oldAudio;
+        }
+    }
+
+    /** 256 MiB is inside the decoded limit, but its bit count does not fit an int. */
+    private static void largeDirectPcmLength() throws Exception {
+        PCM.PCMLoader loader = new PCM.PCMLoader(null);
+        loader.channels = 2;
+        loader.sampleRate = 44100;
+        loader.bitsPerSample = 16;
+        loader.pcm = ByteBuffer.allocateDirect(256 * 1024 * 1024).order(ByteOrder.LITTLE_ENDIAN);
+        int length = ShortDirectPCM.loadPCM(loader).len;
+        if (length != 128 * 1024 * 1024) {
+            throw new AssertionError("256 MiB of 16-bit PCM must hold 134217728 samples, was " + length);
         }
     }
 

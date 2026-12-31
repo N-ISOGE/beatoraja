@@ -7,6 +7,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.IntBuffer;
@@ -218,6 +220,8 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 				bytes = readLimited(input, MAX_IMAGE_BYTES);
 			}
 			if (lower.endsWith(".webp") || isWebpSignature(bytes)) {
+				// FFmpeg allocates the whole picture in start(), so the size is checked first.
+				checkPixelBudget(declaredSize(bytes, new ByteArrayInputStream(bytes)));
 				return loadWebpWithFFmpeg(bytes, resource.displayPath());
 			}
 			BufferedImage image = readImage(bytes);
@@ -241,9 +245,10 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 		// The native decoder aborts the whole process on some JPEGs and never returns on some damaged PNGs.
 		// Decide by content: the extension may not match it. WebP goes to FFmpeg by content as well.
 		String lower = path.toLowerCase(Locale.ROOT);
-		boolean isWebp = lower.endsWith(".webp") || isWebpSignature(readHeader(f));
+		byte[] header = readHeader(f);
+		boolean isWebp = lower.endsWith(".webp") || isWebpSignature(header);
 
-		int[] declared = probeSizeQuietly(f);
+		int[] declared = declaredSize(header, f);
 		if (declared != null && !isWithinPixelBudget(declared[0], declared[1])) {
 			Logger.getGlobal().warning("BGA画像サイズが上限を超えています : " + path
 					+ " size=" + declared[0] + "x" + declared[1]);
@@ -344,7 +349,8 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 	static final int MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 	static final long MAX_IMAGE_PIXELS = 64L * 1024L * 1024L;
 
-	private static final int HEADER_BYTES = 12;
+	/** Enough for the WebP signature and the size in its first chunk. */
+	private static final int HEADER_BYTES = 30;
 
 	/** True when a decoded image of this size fits the pixel budget. */
 	static boolean isWithinPixelBudget(int width, int height) {
@@ -374,10 +380,17 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 		}
 	}
 
-	/** probeSize, or null when the header cannot be parsed; the decoder then reports the failure. */
-	private static int[] probeSizeQuietly(File file) {
+	/**
+	 * Size from the WebP header, else from probeSize; null when neither can parse it, and the
+	 * decoder then reports the failure.
+	 */
+	static int[] declaredSize(byte[] header, Object input) {
+		int[] webp = webpSize(header);
+		if (webp != null) {
+			return webp;
+		}
 		try {
-			return probeSize(file);
+			return probeSize(input);
 		} catch (IOException | RuntimeException e) {
 			return null;
 		}
@@ -401,8 +414,32 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 	}
 
 	static boolean isWebpSignature(byte[] header) {
-		return header.length >= HEADER_BYTES && header[0] == 'R' && header[1] == 'I' && header[2] == 'F'
+		return header.length >= 12 && header[0] == 'R' && header[1] == 'I' && header[2] == 'F'
 				&& header[3] == 'F' && header[8] == 'W' && header[9] == 'E' && header[10] == 'B' && header[11] == 'P';
+	}
+
+	/** Canvas size in the first WebP chunk (VP8X, VP8L or VP8), or null when it is not there. */
+	static int[] webpSize(byte[] header) {
+		if (!isWebpSignature(header) || header.length < HEADER_BYTES) {
+			return null;
+		}
+		// 12: chunk type, 16: chunk length, 20: chunk data
+		ByteBuffer buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+		switch (new String(header, 12, 4, StandardCharsets.ISO_8859_1)) {
+			case "VP8X":
+				// 24-bit width - 1 at 24 and height - 1 at 27
+				return new int[] { (buffer.getInt(23) >>> 8) + 1, (buffer.getInt(26) >>> 8) + 1 };
+			case "VP8L":
+				// Signature byte, then 14-bit width - 1 and height - 1
+				int bits = buffer.getInt(21);
+				return header[20] == 0x2f ? new int[] { (bits & 0x3fff) + 1, (bits >>> 14 & 0x3fff) + 1 } : null;
+			case "VP8 ":
+				// Frame tag (3), start code (3), then 14-bit width and height with a 2-bit scale each
+				return header[23] == (byte) 0x9d && header[24] == 0x01 && header[25] == 0x2a
+						? new int[] { buffer.getShort(26) & 0x3fff, buffer.getShort(28) & 0x3fff } : null;
+			default:
+				return null;
+		}
 	}
 
 	private static byte[] readHeader(File file) {
@@ -421,11 +458,12 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 		return bytes;
 	}
 
-	/** Frames of the given size that fit one sprite-sheet texture; at least one. */
+	/** Frames of the given size that fit one sprite-sheet texture and the pixel budget; at least one. */
 	static int maxSpriteFrames(int frameWidth, int frameHeight, int maxTextureSize) {
 		long columns = Math.max(1, maxTextureSize / Math.max(1, frameWidth));
 		long rows = Math.max(1, maxTextureSize / Math.max(1, frameHeight));
-		return (int) Math.min(Integer.MAX_VALUE, columns * rows);
+		long budget = MAX_IMAGE_PIXELS / (Math.max(1L, frameWidth) * Math.max(1, frameHeight));
+		return (int) Math.max(1, Math.min(columns * rows, budget));
 	}
 
 	private static PixmapResource loadWebpWithFFmpeg(String path) {
@@ -490,7 +528,7 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 				maxFrames = maxSpriteFrames(image.getWidth(), image.getHeight(), maxTextureSize);
 			}
 			if (frames.size() >= maxFrames) {
-				Logger.getGlobal().warning("WebPのフレーム数が最大テクスチャサイズに収まらないため打ち切ります : "
+				Logger.getGlobal().warning("WebPのフレーム数がスプライトシートの上限に収まらないため打ち切ります : "
 						+ name + " frames=" + frames.size() + " max=" + maxTextureSize);
 				break;
 			}
@@ -513,7 +551,17 @@ public class PixmapResourcePool extends ResourcePool<String, PixmapResourcePool.
 
 		int maxColumns = Math.max(1, maxTextureSize / Math.max(1, frameWidth));
 		int maxRows = Math.max(1, maxTextureSize / Math.max(1, frameHeight));
-		int[] grid = getSpriteSheetGrid(frames.size(), frameWidth, frameHeight, maxColumns, maxRows);
+		int loaded = frames.size();
+		int[] grid = getSpriteSheetGrid(loaded, frameWidth, frameHeight, maxColumns, maxRows);
+		// Empty cells can push the sheet over the budget although the frames fit: drop the last frames.
+		while (frames.size() > 1 && !isValidImageDimensions(grid[0] * frameWidth, grid[1] * frameHeight, maxTextureSize)) {
+			frames.remove(frames.size() - 1).dispose();
+			grid = getSpriteSheetGrid(frames.size(), frameWidth, frameHeight, maxColumns, maxRows);
+		}
+		if (frames.size() < loaded) {
+			Logger.getGlobal().warning("WebPのスプライトシートが上限を超えるため末尾のフレームを省きます : frames="
+					+ loaded + " -> " + frames.size());
+		}
 		int columns = grid[0];
 		int rows = grid[1];
 

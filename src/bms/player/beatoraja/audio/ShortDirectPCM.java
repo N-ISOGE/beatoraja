@@ -50,7 +50,7 @@ public class ShortDirectPCM extends PCM<ByteBuffer> {
 			default -> throw new IOException(loader.bitsPerSample + " bits per samples isn't supported");			
 		}
 		
-		return new ShortDirectPCM(loader.channels, loader.sampleRate, 0, bytes * 8 / (loader.bitsPerSample), sample);
+		return new ShortDirectPCM(loader.channels, loader.sampleRate, 0, bytes / (loader.bitsPerSample / 8), sample);
 		// System.out.println(p.toString() + " : " + (System.nanoTime() -
 		// time));
 	}

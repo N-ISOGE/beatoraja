@@ -56,11 +56,43 @@ public final class ResourcePoolTest {
         }
         check(PixmapResourcePool.maxSpriteFrames(256, 256, 4096) == 256, "256px frames fit 16x16 per texture");
         check(PixmapResourcePool.maxSpriteFrames(8192, 8192, 4096) == 1, "Oversized frame still yields one frame");
+        check(PixmapResourcePool.maxSpriteFrames(1280, 720, 16384) == 72, "720p frames are capped by the pixel budget");
+        assertWebpSize();
         check(PixmapResourcePool.isValidImageDimensions(1920, 1080, 4096), "1080p dimensions must be valid");
         check(!PixmapResourcePool.isValidImageDimensions(0, 100, 4096), "Zero width must be rejected");
         check(!PixmapResourcePool.isValidImageDimensions(100, -1, 4096), "Negative height must be rejected");
         check(!PixmapResourcePool.isValidImageDimensions(4097, 64, 4096), "Width above maxTextureSize must be rejected");
         check(!PixmapResourcePool.isValidImageDimensions(8192, 8193, 16384), "Pixel count above MAX_IMAGE_PIXELS must be rejected");
+    }
+
+    /** The size must come from the header alone, because FFmpeg allocates the picture in start(). */
+    private static void assertWebpSize() {
+        // Real 1x1 files, lossy and lossless.
+        checkSize(java.util.Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA"), 1, 1);
+        checkSize(java.util.Base64.getDecoder().decode("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="), 1, 1);
+        // 12000 = 0x2ee0, 9000 = 0x2328; VP8X and VP8L store the size minus one.
+        checkSize(webpHeader("VP8X", 0, 0, 0, 0, 0xdf, 0x2e, 0, 0x27, 0x23, 0), 12000, 9000);
+        checkSize(webpHeader("VP8X", 0, 0, 0, 0, 0xff, 0xff, 0xff, 0, 0, 0), 1 << 24, 1);
+        checkSize(webpHeader("VP8L", 0x2f, 0xdf, 0xee, 0xc9, 0x08, 0, 0, 0, 0, 0), 12000, 9000);
+        checkSize(webpHeader("VP8 ", 0, 0, 0, 0x9d, 0x01, 0x2a, 0xe0, 0x2e, 0x28, 0x23), 12000, 9000);
+        check(PixmapResourcePool.webpSize(webpHeader("VP8 ", 0, 0, 0, 0, 0, 0, 1, 0, 1, 0)) == null,
+                "VP8 without its start code has no size");
+        check(PixmapResourcePool.webpSize(java.util.Arrays.copyOf(webpHeader("VP8X", new int[10]), 29)) == null,
+                "Truncated WebP has no size");
+    }
+
+    private static void checkSize(byte[] webp, int width, int height) {
+        int[] size = PixmapResourcePool.declaredSize(webp, new ByteArrayInputStream(webp));
+        check(size != null && size[0] == width && size[1] == height,
+                "WebP size must be " + width + "x" + height + ", was " + java.util.Arrays.toString(size));
+    }
+
+    private static byte[] webpHeader(String chunk, int... data) {
+        byte[] header = java.util.Arrays.copyOf(("RIFF\0\0\0\0WEBP" + chunk).getBytes(StandardCharsets.ISO_8859_1), 30);
+        for (int i = 0; i < data.length; i++) {
+            header[20 + i] = (byte) data[i];
+        }
+        return header;
     }
 
     private static void assertPixmapLoading() throws Exception {
@@ -112,6 +144,9 @@ public final class ResourcePoolTest {
             PixmapResourcePool.readImage(png);
             throw new AssertionError("Oversized PNG must be refused before decoding");
         } catch (IOException expected) {
+            // The PNG has no pixel data, so the reader would fail as well; only the budget check says "exceeds".
+            check(String.valueOf(expected.getMessage()).contains("exceeds"),
+                    "Oversized PNG must fail on the pixel budget, was: " + expected);
         }
         Path huge = directory.resolve("huge.png");
         java.nio.file.Files.write(huge, png);
@@ -143,6 +178,16 @@ public final class ResourcePoolTest {
         frames.add(new Pixmap(65, 65, Pixmap.Format.RGBA8888));
         check(PixmapResourcePool.toSpriteSheetPixmap(frames, 64) == null,
                 "Oversized sprite sheet must be rejected instead of allocating");
+
+        // 71 frames fit the budget, but their 7x11 grid does not; 70 frames fill a 7x10 grid.
+        frames.clear();
+        for (int i = 0; i < 71; i++) {
+            frames.add(new Pixmap(1280, 720, Pixmap.Format.Alpha));
+        }
+        var sheet = PixmapResourcePool.toSpriteSheetPixmap(frames, 16384);
+        check(sheet != null && sheet.getFrameCount() == 70,
+                "A sheet over the budget only by empty cells must drop frames, not the image");
+        sheet.dispose();
     }
 
     private static void assertConvertKeepsSpriteSheet() {
