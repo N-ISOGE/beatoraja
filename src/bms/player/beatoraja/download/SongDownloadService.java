@@ -247,7 +247,7 @@ public final class SongDownloadService implements AutoCloseable {
 	}
 
 	/**
-	 * ダウンロードを要求できないときに画面へ出す文言。理由に加え、楽曲があれば配布サイトを開くかどうかを示す。
+	 * ダウンロードを要求できないときに画面へ出す文言。理由に加え、楽曲があれば配布サイトを開くかどうかを2行目に示す。
 	 *
 	 * @param downloaderId 設定されたダウンローダーの id（空なら未選択）
 	 * @param service 起動したダウンローダー。見つからないか互換性がなければ null
@@ -270,7 +270,7 @@ public final class SongDownloadService implements AutoCloseable {
 		if (song == null) {
 			return reason;
 		}
-		return reason + (hasDownloadSite(service, song) ? " Opening the download site." : " " + NO_DOWNLOAD_SITE);
+		return reason + (hasDownloadSite(service, song) ? "\nOpening the download site." : "\n" + NO_DOWNLOAD_SITE);
 	}
 
 	/** {@code open_download_site} で開ける配布サイトがあるか */

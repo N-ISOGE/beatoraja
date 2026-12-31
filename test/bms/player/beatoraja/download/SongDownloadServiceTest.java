@@ -132,7 +132,7 @@ public final class SongDownloadServiceTest {
 
 		String notFound = SongDownloadService.unavailableMessage("ipfs", null, new SongData());
 		check(notFound.contains("tools/ipfs/" + DownloaderManifest.FILE_NAME)
-				&& notFound.endsWith("No download site is known for this chart."), notFound);
+				&& notFound.endsWith("\nNo download site is known for this chart."), notFound);
 
 		String startup = SongDownloadService.unavailableMessage("ipfs", null, null);
 		check(startup.contains("not found") && !startup.contains("download site"), startup);

@@ -996,8 +996,11 @@ public final class MainController {
 
 	/** ダウンロードできない理由と、配布サイトを開くかどうかを表示する */
 	private boolean notifyDownloadUnavailable(SongData song) {
-		messageRenderer.addMessage(SongDownloadService.unavailableMessage(config.getDownloader(), download, song),
-				5000, Color.YELLOW, 1);
+		String[] lines = SongDownloadService.unavailableMessage(config.getDownloader(), download, song).split("\n");
+		// 新しい文言ほど上に出るため、最後の行から追加する
+		for (int i = lines.length - 1; i >= 0; i--) {
+			messageRenderer.addMessage(lines[i], 5000, Color.YELLOW, 1);
+		}
 		return false;
 	}
 
