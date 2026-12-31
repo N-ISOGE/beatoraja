@@ -122,20 +122,26 @@ public final class SongDownloadServiceTest {
 		}
 	}
 
-	/** ダウンローダーを使えないとき、理由と配布サイトを開くかどうかを示す */
+	/** ダウンローダーを使えない理由と、配布サイトを実際に開けたかどうかを示す */
 	private static void unavailableMessagesWithoutService() {
 		SongData withSite = new SongData();
 		withSite.setUrl("https://example.com/site");
 		String none = SongDownloadService.unavailableMessage("", null, withSite);
-		check(none.startsWith("No song downloader is selected") && none.contains("External Tools")
-				&& none.endsWith("Opening the download site."), none);
+		check(none.startsWith("No song downloader is selected") && none.contains("External Tools"), none);
+		List<String> opened = new ArrayList<>();
+		check(SongDownloadService.openDownloadSite(null, withSite, opened::add).equals(SongDownloadService.DOWNLOAD_SITE_OPENED)
+				&& opened.equals(List.of("https://example.com/site")), "the site is opened once: " + opened);
+		check(SongDownloadService.openDownloadSite(null, withSite, url -> false).equals(SongDownloadService.DOWNLOAD_SITE_NOT_OPENED),
+				"a browser failure is not reported as opened");
+		withSite.setAppendurl("https://example.com/append");
+		opened.clear();
+		check(SongDownloadService.openDownloadSite(null, withSite, url -> opened.add(url) && url.endsWith("append"))
+				.equals(SongDownloadService.DOWNLOAD_SITE_OPENED) && opened.size() == 2, "every site is tried: " + opened);
+		check(SongDownloadService.openDownloadSite(null, new SongData(), url -> true).equals(SongDownloadService.NO_DOWNLOAD_SITE),
+				"no site is known");
 
 		String notFound = SongDownloadService.unavailableMessage("ipfs", null, new SongData());
-		check(notFound.contains("tools/ipfs/" + DownloaderManifest.FILE_NAME)
-				&& notFound.endsWith("\nNo download site is known for this chart."), notFound);
-
-		String startup = SongDownloadService.unavailableMessage("ipfs", null, null);
-		check(startup.contains("not found") && !startup.contains("download site"), startup);
+		check(notFound.contains("tools/ipfs/" + DownloaderManifest.FILE_NAME), notFound);
 	}
 
 	/** 起動前（順番待ちだけ）の状態で、コースの一括要求・表示・取り消しを確認する */
@@ -183,7 +189,7 @@ public final class SongDownloadServiceTest {
 			check(service.submit(request("ok", null)) == SongDownloadService.SubmitResult.UNAVAILABLE,
 					"disabled downloader rejects requests");
 			String disabled = SongDownloadService.unavailableMessage("future", service, null);
-			check(disabled.contains("disabled"), "disabled downloader is explained: " + disabled);
+			check(disabled.contains("not compatible"), "an unsupported protocol is explained: " + disabled);
 		} finally {
 			service.close();
 		}
@@ -216,6 +222,15 @@ public final class SongDownloadServiceTest {
 			invalid.start();
 			awaitEvent(invalid, e -> e instanceof SongDownloadService.Notice n && n.error(), 5000);
 			check(!invalid.isAvailable(), "null initialize result disables the downloader");
+		}
+		writeManifest(root.resolve("refusing"), "[1]", fakeCommand("init-refuse"));
+		try (SongDownloadService refusing = new SongDownloadService(DownloaderManifest.find(root, "refusing").orElseThrow(),
+				() -> new String[] { bmsRoot.toString() }, "test")) {
+			refusing.start();
+			awaitEvent(refusing, e -> e instanceof SongDownloadService.Notice n && n.error(), 5000);
+			String refused = SongDownloadService.unavailableMessage("refusing", refusing, null);
+			check(refused.contains("refused to start") && refused.contains("settings"),
+					"restarting alone does not help when initialize is refused: " + refused);
 		}
 	}
 
@@ -281,6 +296,9 @@ public final class SongDownloadServiceTest {
 			check(done instanceof SongDownloadService.Completed c
 					&& c.folders().equals(List.of(bmsRoot.resolve("[artist]song").toString())),
 					"completed download registers the chart folder: " + done);
+			check(service.submit(ok) == SongDownloadService.SubmitResult.ALREADY_QUEUED,
+					"a completed chart is not requested again before it is registered");
+			service.registered(((SongDownloadService.Completed) done).request());
 
 			// 要求によらない配置の通知: 楽曲ルート内の譜面のフォルダだけを登録する
 			Path added = chart(bmsRoot.resolve("added by gui"), "g.bms");
@@ -309,12 +327,12 @@ public final class SongDownloadServiceTest {
 			song.setMd5(notFound.md5);
 			check("https://example.com/song".equals(service.getFallbackUrl(song)), "fallback URL is remembered");
 			check(service.isFailed(song) && !service.isActive(song), "a failed chart is remembered as failed");
-			check(SongDownloadService.unavailableMessage("fake", service, song).endsWith("Opening the download site."),
+			check(SongDownloadService.openDownloadSite(service, song, "https://example.com/song"::equals)
+					.equals(SongDownloadService.DOWNLOAD_SITE_OPENED),
 					"the remembered fallback URL counts as a download site");
 			SongData noHash = new SongData();
-			noHash.setUrl("https://example.com/site");
 			String hashless = SongDownloadService.unavailableMessage("fake", service, noHash);
-			check(hashless.contains("no hash") && hashless.endsWith("Opening the download site."), hashless);
+			check(hashless.contains("no hash"), hashless);
 
 			// 拒否: ハッシュ不一致
 			Path other = chart(bmsRoot.resolve("mismatch"), "b.bms");

@@ -102,9 +102,8 @@ public enum MusicSelectCommand {
 			if (!missing.isEmpty()) {
 				selector.main.requestCourseDownload(missing, tableUrl);
 			}
-		} else if (current instanceof SongBar songBar && songBar.getSongData() != null
-				&& !selector.main.requestSongDownload(songBar.getSongData(), tableUrl)) {
-			selector.executeEvent(EventType.open_download_site);
+		} else if (current instanceof SongBar songBar && songBar.getSongData() != null) {
+			selector.main.requestSongDownload(songBar.getSongData(), tableUrl);
 		}
 	}),
 	/**

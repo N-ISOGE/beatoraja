@@ -39,6 +39,10 @@ public final class FakeDownloader {
 					out.println(result(id, "null"));
 					continue;
 				}
+				if (mode.equals("init-refuse")) {
+					out.println(error(id, -32000, "not configured", null));
+					continue;
+				}
 				if (!line.contains("\"bmsRoots\":[\"") || !line.contains("\"protocolVersion\":1")
 						|| !line.contains("\"capabilities\":{\"libraryAdded\":true}")) {
 					out.println(error(id, -32602, "bad initialize", null));

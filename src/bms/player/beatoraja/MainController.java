@@ -55,6 +55,7 @@ import bms.player.beatoraja.download.DownloadRequest;
 import bms.player.beatoraja.download.DownloaderException;
 import bms.player.beatoraja.download.DownloaderManifest;
 import bms.player.beatoraja.download.SongDownloadService;
+import bms.player.beatoraja.external.DesktopActions;
 
 /**
  * アプリケーションのルートクラス
@@ -145,6 +146,8 @@ public final class MainController {
 	private volatile boolean songWritesHeld;
 	/** ダウンロード後に楽曲データベースへ登録するフォルダ（メインスレッドのみ） */
 	private final Deque<String> downloadedFolders = new ArrayDeque<>();
+	/** 受け取った譜面のうち、登録と選曲バーへの反映が終わっていないもの */
+	private final List<DownloadRequest> registeringDownloads = new ArrayList<>();
 	private MessageRenderer.Message downloadMessage;
 	private String downloadMessageText;
 	private long downloadMessageTime;
@@ -805,6 +808,11 @@ public final class MainController {
 			while (!downloadedFolders.isEmpty()) {
 				this.updateSong(downloadedFolders.poll());
 			}
+			// 更新スレッドは barsOutdated を立ててから止まるので、この順に調べる
+			if (!registeringDownloads.isEmpty() && !songUpdates.isBusy() && !barsOutdated) {
+				registeringDownloads.forEach(download::registered);
+				registeringDownloads.clear();
+			}
         }
 	}
 
@@ -954,7 +962,7 @@ public final class MainController {
 	}
 
 	/**
-	 * 楽曲のダウンロードを要求する。
+	 * 楽曲のダウンロードを要求する。ダウンローダーを使えなければ理由を表示し、配布サイトを開く。
 	 *
 	 * @param tableUrl 楽曲を選んだ難易度表のURL。なければ null
 	 * @return 要求を送った、または既に処理中なら true。ダウンローダーを使えなければ false
@@ -994,13 +1002,12 @@ public final class MainController {
 				+ (result.requested() + result.active() > 0 ? " [next replay key: cancel]" : ""), 5000, Color.LIME, 1);
 	}
 
-	/** ダウンロードできない理由と、配布サイトを開くかどうかを表示する */
+	/** 配布サイトがあれば開き、ダウンロードできない理由とその結果を表示する */
 	private boolean notifyDownloadUnavailable(SongData song) {
-		String[] lines = SongDownloadService.unavailableMessage(config.getDownloader(), download, song).split("\n");
-		// 新しい文言ほど上に出るため、最後の行から追加する
-		for (int i = lines.length - 1; i >= 0; i--) {
-			messageRenderer.addMessage(lines[i], 5000, Color.YELLOW, 1);
-		}
+		String reason = SongDownloadService.unavailableMessage(config.getDownloader(), download, song);
+		// 新しい文言ほど上に出るため、理由を後から追加する
+		messageRenderer.addMessage(SongDownloadService.openDownloadSite(download, song, DesktopActions::openUri), 5000, Color.YELLOW, 1);
+		messageRenderer.addMessage(reason, 5000, Color.YELLOW, 1);
 		return false;
 	}
 
@@ -1009,6 +1016,7 @@ public final class MainController {
 		boolean retryable = false;
 		for (SongDownloadService.Event event : download.drainEvents()) {
 			if (event instanceof SongDownloadService.Completed completed) {
+				registeringDownloads.add(completed.request());
 				for (String folder : completed.folders()) {
 					if (!downloadedFolders.contains(folder)) {
 						downloadedFolders.add(folder);
