@@ -23,26 +23,25 @@ public final class SkinPathPolicy {
         return requireInside(root, path, false);
     }
 
+    /**
+     * The root is chosen by the application, so it may be or sit under a link; only links below it are checked.
+     * ルート自体やその上位がリンクでも許可し、ルートより下のリンクだけを検査する。
+     */
     public static Path requireInside(Path root, Path path, boolean allowLinks) throws IOException {
         if (root == null) throw new IOException("Skin directory is not specified");
         Path base = root.toAbsolutePath().normalize();
         Path candidate = path.toAbsolutePath().normalize();
-        boolean baseIsDir = allowLinks ? Files.isDirectory(base) : Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS);
-        if (!candidate.startsWith(base) || !baseIsDir) {
+        if (!candidate.startsWith(base) || !Files.isDirectory(base)) {
             throw new IOException("Skin path outside the allowed root");
         }
-        if (!base.equals(base.toRealPath())) {
-            if (!allowLinks) {
-                throw new IOException("Skin path outside the allowed root");
-            }
-            Logger.getGlobal().warning("Skin root uses symlink or junction: " + base);
-        }
+        if (candidate.equals(base)) return candidate;
+        Path realBase = base.toRealPath();
         Path component = base;
         for (Path name : base.relativize(candidate)) {
             component = component.resolve(name);
             if (Files.isSymbolicLink(component)
                     || (Files.exists(component, LinkOption.NOFOLLOW_LINKS)
-                        && !component.equals(component.toRealPath()))) {
+                        && !realBase.resolve(base.relativize(component)).equals(component.toRealPath()))) {
                 if (!allowLinks) {
                     throw new IOException("Skin link access denied");
                 }

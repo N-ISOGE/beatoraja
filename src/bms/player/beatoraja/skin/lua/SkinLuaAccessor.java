@@ -393,10 +393,13 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 		}
 
 		private Path resolve(String filename) throws IOException {
-			return SkinPathPolicy.resolve(root, filename);
+			return SkinPathPolicy.resolve(requireRoot(), filename);
 		}
 
 		private Path requireRoot() throws IOException {
+			if (root != null && Files.isSymbolicLink(root)) {
+				throw new IOException("Lua skin symbolic link access denied: " + root);
+			}
 			return SkinPathPolicy.requireInside(root, root);
 		}
 

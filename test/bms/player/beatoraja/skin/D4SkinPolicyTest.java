@@ -4,6 +4,7 @@ import com.badlogic.gdx.utils.Json;
 import bms.player.beatoraja.skin.json.JsonSkinSerializer;
 import bms.player.beatoraja.skin.json.JsonSkin;
 import bms.player.beatoraja.skin.json.JSONSkinLoader;
+import bms.player.beatoraja.skin.lua.LuaSkinLoader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -57,6 +58,8 @@ public final class D4SkinPolicyTest {
                 var model = json.fromJson(JsonSkin.Skin.class, reader);
                 check(model.property.length == 2 && model.property[0].name.equals("saved"));
             }
+
+            checkLenientLuaValues(root);
 
             // 1. SkinTextReader.decode fallback: invalid UTF-8/MS932/MS949 -> WARNING + MS932 REPLACE
             var warnings = new java.util.ArrayList<String>();
@@ -145,6 +148,16 @@ public final class D4SkinPolicyTest {
                             blocked = true;
                         }
                         check(blocked);
+                        checkLinkedLuaSkin(linkDir);
+                        if (java.io.File.separatorChar == '\\') {
+                            Path junction = root.resolve("junction_alias");
+                            check(createJunction(junction, targetDir));
+                            try {
+                                checkLinkedLuaSkin(junction);
+                            } finally {
+                                Files.deleteIfExists(junction);
+                            }
+                        }
                     } else {
                         System.out.println("D4SkinPolicyTest: link case skipped (symlink/junction could not be created)");
                     }
@@ -169,6 +182,66 @@ public final class D4SkinPolicyTest {
             Files.deleteIfExists(root);
         }
         System.out.println("D4SkinPolicyTest passed");
+    }
+
+    /** Lua skins load when the skin folder or a parent is a link, but links below the skin folder stay blocked. */
+    private static void checkLinkedLuaSkin(Path linkDir) throws Exception {
+        Path nested = Files.createDirectory(linkDir.resolve("nested"));
+        Path outside = Files.createDirectory(linkDir.resolve("outside"));
+        Path escape = nested.resolve("escape");
+        Path keep = Files.writeString(outside.resolve("keep.txt"), "keep");
+        Path module = Files.writeString(nested.resolve("part.lua"), "return 'Linked'");
+        Path nestedSkin = Files.writeString(nested.resolve("main.luaskin"), """
+                local f = assert(io.open('part.lua', 'r')); f:close()
+                local e = io.open('escape/keep.txt', 'r'); assert(e == nil)
+                return {type=0, name=require('part'), w=640, h=480}
+                """);
+        Path directSkin = Files.writeString(linkDir.resolve("direct.luaskin"), "return {type=0, name='Direct', w=640, h=480}");
+        boolean escapeCreated = false;
+        try {
+            try {
+                Files.createSymbolicLink(escape, outside);
+                escapeCreated = true;
+            } catch (UnsupportedOperationException | java.io.IOException e) {
+                escapeCreated = createJunction(escape, outside);
+            }
+            check(escapeCreated);
+            for (Path skin : new Path[] { nestedSkin, directSkin }) {
+                String name = skin == nestedSkin ? "Linked" : "Direct";
+                var normal = new LuaSkinLoader().loadHeader(skin);
+                check(normal != null && normal.getName().equals(name));
+                var listed = LuaSkinLoader.loadSandboxedHeader(skin);
+                check(listed != null && listed.getName().equals(name));
+            }
+            boolean blocked = false;
+            try {
+                SkinPathPolicy.requireInside(nested, escape.resolve("keep.txt"));
+            } catch (java.io.IOException expectedBlocked) {
+                blocked = true;
+            }
+            check(blocked);
+        } finally {
+            if (escapeCreated) Files.deleteIfExists(escape);
+            for (Path path : new Path[] { directSkin, nestedSkin, module, keep, nested, outside }) Files.deleteIfExists(path);
+        }
+    }
+
+    private static boolean createJunction(Path link, Path target) throws Exception {
+        return new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
+                .redirectErrorStream(true).start().waitFor() == 0;
+    }
+
+    /** Lua tables that master accepts keep loading: gaps in arrays and non-string names. */
+    private static void checkLenientLuaValues(Path root) throws Exception {
+        Path skin = root.resolve("lenient.luaskin");
+        try {
+            Files.writeString(skin, "return {type=0, name=true, w=640, h=480, "
+                    + "property={[1]={name='x', item={}}, [3]={name='y', item={}}}}");
+            var header = new LuaSkinLoader().loadHeader(skin);
+            check(header != null && header.getName().equals("true") && header.getCustomOptions().length == 2);
+        } finally {
+            Files.deleteIfExists(skin);
+        }
     }
 
     private static void check(boolean condition) {
