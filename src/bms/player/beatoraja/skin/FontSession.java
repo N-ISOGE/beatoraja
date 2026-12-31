@@ -425,6 +425,10 @@ final class FontSession {
         private FallbackAtlas(Key key, FreeTypeFontParameter p) {
             this.key = key;
             packer = FontSession.createPacker(p);
+            // 送信済みのページへは足したグリフの矩形だけを送る。ミップマップは部分更新では作り直されないので、使うときはページ全体を送る。
+            // Once a page is uploaded, send only the rectangle of each added glyph. A partial update does not rebuild
+            // mipmaps, so fonts that use them keep sending the whole page.
+            packer.setPackToTexture(!p.genMipMaps);
         }
 
         static FallbackAtlas acquire(FreeTypeFontParameter p) {
