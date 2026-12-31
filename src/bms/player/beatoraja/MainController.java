@@ -52,6 +52,7 @@ import bms.player.beatoraja.skin.property.StringPropertyFactory;
 import bms.player.beatoraja.song.*;
 import bms.player.beatoraja.stream.StreamController;
 import bms.player.beatoraja.download.DownloadRequest;
+import bms.player.beatoraja.download.DownloaderException;
 import bms.player.beatoraja.download.DownloaderManifest;
 import bms.player.beatoraja.download.SongDownloadService;
 
@@ -979,6 +980,19 @@ public final class MainController {
 		};
 	}
 
+	/** コースの不足している楽曲をまとめて要求する。ダウンローダーを使えなければ理由だけを表示し、配布サイトは開かない */
+	public void requestCourseDownload(List<SongData> missing, String tableUrl) {
+		if (download == null || !download.isAvailable()) {
+			messageRenderer.addMessage("Some songs of this course are missing. "
+					+ SongDownloadService.unavailableMessage(config.getDownloader(), download, null), 5000, Color.YELLOW, 1);
+			return;
+		}
+		SongDownloadService.BatchResult result = download.submitAll(missing, tableUrl);
+		messageRenderer.addMessage("course download: " + result.requested() + " requested, " + result.active()
+				+ " already requested" + (result.rejected() > 0 ? ", " + result.rejected() + " not available" : "")
+				+ (result.requested() + result.active() > 0 ? " [next replay key: cancel]" : ""), 5000, Color.LIME, 1);
+	}
+
 	/** ダウンロードできない理由と、配布サイトを開くかどうかを表示する */
 	private boolean notifyDownloadUnavailable(SongData song) {
 		messageRenderer.addMessage(SongDownloadService.unavailableMessage(config.getDownloader(), download, song),
@@ -988,6 +1002,7 @@ public final class MainController {
 
 	/** ダウンローダーの結果を反映し、進捗を表示する（メインスレッド） */
 	private void processDownloadEvents() {
+		boolean retryable = false;
 		for (SongDownloadService.Event event : download.drainEvents()) {
 			if (event instanceof SongDownloadService.Completed completed) {
 				for (String folder : completed.folders()) {
@@ -1003,15 +1018,22 @@ public final class MainController {
 					}
 				}
 				messageRenderer.addMessage("songs added by downloader: " + added.folders().size() + " folder(s)", 5000, Color.LIME, 1);
+			} else if (event instanceof SongDownloadService.Failed failed
+					&& failed.error().code == DownloaderException.CANCELLED) {
+				messageRenderer.addMessage("download cancelled: " + failed.request().displayName(), 3000, Color.YELLOW, 1);
 			} else if (event instanceof SongDownloadService.Failed failed) {
 				messageRenderer.addMessage("download failed: " + failed.request().displayName() + " : "
 						+ failed.error().getMessage(), 8000, Color.RED, 1);
+				retryable |= failed.error().code != DownloaderException.HOST_UNAVAILABLE;
 			} else if (event instanceof SongDownloadService.Notice notice) {
 				messageRenderer.addMessage(notice.message(), 8000, notice.error() ? Color.RED : Color.LIME, 1);
 			}
 		}
+		if (retryable) {
+			messageRenderer.addMessage("Failed chart: decide = retry, next replay key = open the download site", 8000, Color.YELLOW, 1);
+		}
 		// メッセージのフォントは作成時の文字だけを持つため、文言が変わったら作り直す（1秒に1回まで）
-		String status = download.getStatusText();
+		String status = download.getStatusText(current == selector ? resource.getSongdata() : null);
 		long now = System.currentTimeMillis();
 		if (status == null) {
 			if (downloadMessage != null) {

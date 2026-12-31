@@ -6,11 +6,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
@@ -20,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.JsonValue.ValueType;
@@ -37,6 +40,7 @@ import bms.player.beatoraja.song.SongData;
 public final class SongDownloadService implements AutoCloseable {
 
 	public static final int PROTOCOL_VERSION = 1;
+	public static final String NO_DOWNLOAD_SITE = "No download site is known for this chart.";
 	static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(5);
 	private static final long[] RESTART_DELAYS_MS = { 1000, 5000, 30000 };
 	private static final int MAX_CONCURRENT_LIMIT = 16;
@@ -71,6 +75,16 @@ public final class SongDownloadService implements AutoCloseable {
 	public record Notice(String message, boolean error) implements Event {
 	}
 
+	/**
+	 * {@link #submitAll} の結果
+	 *
+	 * @param requested 新しく要求した譜面数
+	 * @param active 既に処理中だった譜面数
+	 * @param rejected ハッシュがない等で要求できなかった譜面数
+	 */
+	public record BatchResult(int requested, int active, int rejected) {
+	}
+
 	private enum State {
 		STARTING, READY, RESTARTING, DISABLED, CLOSED
 	}
@@ -81,6 +95,8 @@ public final class SongDownloadService implements AutoCloseable {
 		String message;
 		long receivedBytes = -1;
 		long totalBytes = -1;
+		/** 取り消しを送り、ダウンローダーの応答を待っている */
+		boolean cancelling;
 
 		Job(DownloadRequest request) {
 			this.request = request;
@@ -102,6 +118,8 @@ public final class SongDownloadService implements AutoCloseable {
 	private final Deque<Job> waiting = new ArrayDeque<>();
 	private final Map<Long, Job> running = new HashMap<>();
 	private final Map<String, String> fallbackUrls = new LinkedHashMap<>();
+	/** 直近の要求が失敗した譜面のハッシュ。取り消しは含めない */
+	private final Set<String> failedCharts = new HashSet<>();
 
 	/**
 	 * @param bmsroot 楽曲ルートの供給元（検証のたびに参照する）
@@ -146,9 +164,43 @@ public final class SongDownloadService implements AutoCloseable {
 		if (isActive(request)) {
 			return SubmitResult.ALREADY_QUEUED;
 		}
+		failedCharts.remove(request.sha256);
+		failedCharts.remove(request.md5);
 		waiting.add(new Job(request));
 		dispatch();
 		return SubmitResult.QUEUED;
+	}
+
+	/**
+	 * 複数の譜面（コースの不足分など）をまとめて要求する。同じ譜面は1回だけ数える。
+	 */
+	public synchronized BatchResult submitAll(List<SongData> songs, String tableUrl) {
+		List<DownloadRequest> seen = new ArrayList<>();
+		int requested = 0;
+		int active = 0;
+		int rejected = 0;
+		for (SongData song : songs) {
+			DownloadRequest request = DownloadRequest.of(song, tableUrl);
+			if (request == null) {
+				rejected++;
+				continue;
+			}
+			if (seen.stream().anyMatch(r -> r.isSameChart(request))) {
+				continue;
+			}
+			seen.add(request);
+			switch (submit(request)) {
+			case QUEUED -> requested++;
+			case ALREADY_QUEUED -> active++;
+			case UNAVAILABLE -> rejected++;
+			}
+		}
+		return new BatchResult(requested, active, rejected);
+	}
+
+	/** 直近の要求が失敗したか。利用者が取り消した場合と、要求し直した後は false */
+	public synchronized boolean isFailed(SongData song) {
+		return song != null && (failedCharts.contains(lower(song.getSha256())) || failedCharts.contains(lower(song.getMd5())));
 	}
 
 	/** 譜面の要求が処理中（順番待ちを含む）か */
@@ -173,7 +225,8 @@ public final class SongDownloadService implements AutoCloseable {
 		});
 		if (process != null) {
 			for (Job job : running.values()) {
-				if (job.request.isSameChart(song)) {
+				if (!job.cancelling && job.request.isSameChart(song)) {
+					job.cancelling = true;
 					process.cancel(job.callId);
 				}
 			}
@@ -217,21 +270,33 @@ public final class SongDownloadService implements AutoCloseable {
 		if (song == null) {
 			return reason;
 		}
-		boolean site = (song.getUrl() != null && !song.getUrl().isEmpty())
+		return reason + (hasDownloadSite(service, song) ? " Opening the download site." : " " + NO_DOWNLOAD_SITE);
+	}
+
+	/** {@code open_download_site} で開ける配布サイトがあるか */
+	public static boolean hasDownloadSite(SongDownloadService service, SongData song) {
+		return (song.getUrl() != null && !song.getUrl().isEmpty())
 				|| (song.getAppendurl() != null && !song.getAppendurl().isEmpty())
 				|| (service != null && service.getFallbackUrl(song) != null);
-		return reason + (site ? " Opening the download site." : " No download site is known for this chart.");
 	}
 
 	/**
 	 * 画面に表示する進捗。処理中の要求がなければ null。
+	 *
+	 * @param selected 選択中の楽曲。処理中ならこの譜面の状態を優先して返す。なければ null
 	 */
-	public synchronized String getStatusText() {
+	public synchronized String getStatusText(SongData selected) {
 		if (running.isEmpty() && waiting.isEmpty()) {
 			return null;
 		}
-		Job job = running.isEmpty() ? waiting.peekFirst() : running.values().iterator().next();
-		StringBuilder sb = new StringBuilder("downloading: ").append(job.request.displayName());
+		Job job = Stream.concat(running.values().stream(), waiting.stream())
+				.filter(j -> j.request.isSameChart(selected)).findFirst().orElse(null);
+		boolean isSelected = job != null;
+		if (!isSelected) {
+			job = running.isEmpty() ? waiting.peekFirst() : running.values().iterator().next();
+		}
+		StringBuilder sb = new StringBuilder(job.cancelling ? "cancelling: " : job.callId < 0 ? "waiting: " : "downloading: ")
+				.append(job.request.displayName());
 		if (job.message != null) {
 			sb.append(" ").append(job.message);
 		} else if (job.receivedBytes >= 0) {
@@ -243,6 +308,9 @@ public final class SongDownloadService implements AutoCloseable {
 		int others = running.size() + waiting.size() - 1;
 		if (others > 0) {
 			sb.append(" (+").append(others).append(")");
+		}
+		if (isSelected && !job.cancelling) {
+			sb.append(" [next replay key: cancel]");
 		}
 		return sb.toString();
 	}
@@ -419,8 +487,19 @@ public final class SongDownloadService implements AutoCloseable {
 			if (state == State.CLOSED) {
 				return;
 			}
+			// 取り消しを求めた後の失敗は、ダウンローダーがどのコードで応答しても取り消しとして扱う
+			if (job.cancelling && event instanceof Failed f && f.error.code != DownloaderException.CANCELLED) {
+				event = new Failed(job.request, new DownloaderException(DownloaderException.CANCELLED, f.error.getMessage()));
+			}
 			if (event instanceof Failed f) {
 				rememberFallback(job.request, f.error.fallbackUrl);
+				if (f.error.code != DownloaderException.CANCELLED) {
+					for (String key : new String[] { job.request.sha256, job.request.md5 }) {
+						if (key != null) {
+							failedCharts.add(key);
+						}
+					}
+				}
 				Logger.getGlobal().warning("ダウンロード失敗: " + job.request.displayName() + " : " + f.error.getMessage()
 						+ " (code " + f.error.code + ")");
 			} else {
