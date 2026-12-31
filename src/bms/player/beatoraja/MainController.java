@@ -983,13 +983,14 @@ public final class MainController {
 	/** コースの不足している楽曲をまとめて要求する。ダウンローダーを使えなければ理由だけを表示し、配布サイトは開かない */
 	public void requestCourseDownload(List<SongData> missing, String tableUrl) {
 		if (download == null || !download.isAvailable()) {
-			messageRenderer.addMessage("Some songs of this course are missing. "
-					+ SongDownloadService.unavailableMessage(config.getDownloader(), download, null), 5000, Color.YELLOW, 1);
+			messageRenderer.addMessage(SongDownloadService.unavailableMessage(config.getDownloader(), download, null),
+					5000, Color.YELLOW, 1);
+			messageRenderer.addMessage("Some songs of this course are missing.", 5000, Color.YELLOW, 1);
 			return;
 		}
 		SongDownloadService.BatchResult result = download.submitAll(missing, tableUrl);
-		messageRenderer.addMessage("course download: " + result.requested() + " requested, " + result.active()
-				+ " already requested" + (result.rejected() > 0 ? ", " + result.rejected() + " not available" : "")
+		messageRenderer.addMessage("course: " + result.requested() + " requested, " + result.active()
+				+ " already" + (result.rejected() > 0 ? ", " + result.rejected() + " not available" : "")
 				+ (result.requested() + result.active() > 0 ? " [next replay key: cancel]" : ""), 5000, Color.LIME, 1);
 	}
 
@@ -1030,7 +1031,7 @@ public final class MainController {
 			}
 		}
 		if (retryable) {
-			messageRenderer.addMessage("Failed chart: decide = retry, next replay key = open the download site", 8000, Color.YELLOW, 1);
+			messageRenderer.addMessage("decide key: retry / next replay key: site, if known", 8000, Color.YELLOW, 1);
 		}
 		// メッセージのフォントは作成時の文字だけを持つため、文言が変わったら作り直す（1秒に1回まで）
 		String status = download.getStatusText(current == selector ? resource.getSongdata() : null);

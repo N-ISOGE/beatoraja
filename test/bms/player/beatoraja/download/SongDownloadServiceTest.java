@@ -152,6 +152,10 @@ public final class SongDownloadServiceTest {
 					"only missing charts are requested, once each: " + result);
 			check(service.getStatusText(null).equals("waiting: first (+1)"), service.getStatusText(null));
 			check(service.getStatusText(second).startsWith("waiting: second (+1)"), service.getStatusText(second));
+			SongData longTitle = song("長".repeat(18) + "い");
+			service.submit(DownloadRequest.of(longTitle, null));
+			check(service.getStatusText(longTitle).equals("waiting: " + "長".repeat(18) + "... (+2) [next replay key: cancel]"),
+					"a long title does not push the hint away: " + service.getStatusText(longTitle));
 			service.cancel(null);
 			service.cancel(first);
 			check(!service.isActive(first) && service.isActive(second), "a waiting request is removed on its own");

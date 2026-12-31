@@ -296,7 +296,15 @@ public final class SongDownloadService implements AutoCloseable {
 			job = running.isEmpty() ? waiting.peekFirst() : running.values().iterator().next();
 		}
 		StringBuilder sb = new StringBuilder(job.cancelling ? "cancelling: " : job.callId < 0 ? "waiting: " : "downloading: ")
-				.append(job.request.displayName());
+				.append(shorten(job.request.displayName()));
+		int others = running.size() + waiting.size() - 1;
+		if (others > 0) {
+			sb.append(" (+").append(others).append(")");
+		}
+		// 長い進捗の文言で画面の外に出ないよう、操作の案内を先に置く
+		if (isSelected && !job.cancelling) {
+			sb.append(" [next replay key: cancel]");
+		}
 		if (job.message != null) {
 			sb.append(" ").append(job.message);
 		} else if (job.receivedBytes >= 0) {
@@ -305,14 +313,19 @@ public final class SongDownloadService implements AutoCloseable {
 				sb.append(" / ").append(job.totalBytes / (1024 * 1024)).append("MB");
 			}
 		}
-		int others = running.size() + waiting.size() - 1;
-		if (others > 0) {
-			sb.append(" (+").append(others).append(")");
-		}
-		if (isSelected && !job.cancelling) {
-			sb.append(" [next replay key: cancel]");
-		}
 		return sb.toString();
+	}
+
+	/** 進捗の1行に収まるよう、曲名を半角36文字分（全角は2文字と数える）までに縮める */
+	private static String shorten(String name) {
+		int width = 0;
+		for (int i = 0; i < name.length(); i += Character.charCount(name.codePointAt(i))) {
+			width += name.codePointAt(i) < 0x80 ? 1 : 2;
+			if (width > 36) {
+				return name.substring(0, i) + "...";
+			}
+		}
+		return name;
 	}
 
 	/** 溜まった出来事を取り出す（メインスレッドから呼ぶ） */
