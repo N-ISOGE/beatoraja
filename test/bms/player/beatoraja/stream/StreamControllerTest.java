@@ -1,9 +1,13 @@
 package bms.player.beatoraja.stream;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.PipedReader;
 import java.io.PipedWriter;
+import java.io.StringReader;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -42,8 +46,56 @@ public final class StreamControllerTest {
 			none.run();
 			none.dispose();
 		});
+		boundedLines();
+		logPreview();
+		prefixDispatch(select);
 		System.out.println("StreamControllerTest passed");
 		System.exit(0);
+	}
+
+	/** 信頼しないパイプの行は長さで区切り、長すぎる行だけを捨てる。 / Untrusted pipe lines are bounded; only an overlong line is dropped. */
+	private static void boundedLines() throws IOException {
+		var in = new StringReader("a\r\nb\n\nlast");
+		check("a".equals(StreamController.readLineBounded(in, 8)), "CRLF line");
+		check("b".equals(StreamController.readLineBounded(in, 8)), "LF line");
+		check("".equals(StreamController.readLineBounded(in, 8)), "empty line");
+		check("last".equals(StreamController.readLineBounded(in, 8)), "unterminated last line");
+		check(StreamController.readLineBounded(in, 8) == null, "EOF");
+
+		var overlong = new StringReader("123456789\nok\n");
+		try {
+			StreamController.readLineBounded(overlong, 8);
+			throw new AssertionError("overlong line accepted");
+		} catch (IOException expected) {
+		}
+		check("ok".equals(StreamController.readLineBounded(overlong, 8)), "line after overlong line");
+	}
+
+	private static void logPreview() {
+		check("!!req abc".equals(StreamController.logPreview("!!req abc")), "plain text kept");
+		check("a?b?c".equals(StreamController.logPreview("a\u0001b\rc")), "controls replaced");
+		check("x?y".equals(StreamController.logPreview("x\uD800y")), "lone surrogate replaced");
+		check("\uD83C\uDFB5".equals(StreamController.logPreview("\uD83C\uDFB5")), "surrogate pair kept");
+		check("?".equals(StreamController.logPreview("\uFFFF")), "noncharacter replaced");
+		String longLine = "z".repeat(StreamController.MAX_LOG_CHARS + 10);
+		String preview = StreamController.logPreview(longLine);
+		check(preview.startsWith("z".repeat(StreamController.MAX_LOG_CHARS) + "..."), "long line truncated");
+		check(preview.endsWith("(" + longLine.length() + " chars)"), "original length reported");
+	}
+
+	/** 行頭が「!!req 」の行だけが命令になる。 / Only a line starting with "!!req " runs the command. */
+	private static void prefixDispatch(MusicSelector select) throws Exception {
+		List<String> received = new ArrayList<>();
+		var controller = new StreamController(select, null, null);
+		controller.commands = new StreamCommand[] { new StreamCommand() {
+			{ COMMAND_STRING = "!!req"; }
+			@Override public void run(String data) { received.add(data); }
+			@Override public void dispose() { }
+		} };
+		for (String line : new String[] { "!!req abc", "other", "x !!req nope", "!!reqx nope", "!!req tail" }) {
+			controller.execute(line);
+		}
+		check(List.of("abc", "tail").equals(received), "dispatched " + received);
 	}
 
 	private static void within(String name, Runnable action) throws Exception {

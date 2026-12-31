@@ -3,6 +3,7 @@ package bms.player.beatoraja;
 import bms.player.beatoraja.diagnostics.CrashReport;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -77,7 +78,12 @@ public final class MainLoader {
 					auto = BMSPlayerMode.PLAY;
 				}
 			} else {
-				bmsPath = Paths.get(s);
+				try {
+					bmsPath = Paths.get(s);
+				} catch (InvalidPathException e) {
+					Logger.getGlobal().warning("Invalid BMS path argument ignored: " + e.getMessage());
+					continue;
+				}
 				if(auto == null) {
 					auto = BMSPlayerMode.PLAY;
 				}
