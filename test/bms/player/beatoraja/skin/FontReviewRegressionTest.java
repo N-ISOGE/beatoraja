@@ -76,6 +76,7 @@ public final class FontReviewRegressionTest {
                     yield VOID;
                 }
                 case "glCreateShader", "glCreateProgram", "glGenTexture", "glGenBuffer" -> nextGlId[0]++;
+                case "glGetUniformLocation" -> 0;
                 case "glGetShaderInfoLog", "glGetProgramInfoLog" -> "";
                 default -> null;
             });
@@ -191,7 +192,8 @@ public final class FontReviewRegressionTest {
             Object result = overrides.apply(name, args);
             if (result != null) return result == VOID ? null : result;
             Class<?> ret = method.getReturnType();
-            return ret == int.class ? 0 : ret == float.class ? 1f : ret == boolean.class ? false : null;
+            if (ret == int.class) throw new AssertionError("Unexpected int-returning call: " + type.getSimpleName() + "." + name);
+            return ret == float.class ? 1f : ret == boolean.class ? false : null;
         }));
     }
 
