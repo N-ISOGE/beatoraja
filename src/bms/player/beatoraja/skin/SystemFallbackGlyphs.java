@@ -43,7 +43,7 @@ final class SystemFallbackGlyphs {
      * スキン文字側の処理。 / The skin-text side.
      */
     interface Owner {
-        /** スキン文字の設定から代替のスタイル(大きさ・縁取り・影)を埋める。 / Fills the fallback style (size, outline, shadow) from the skin text settings. */
+        /** スキン文字の設定から代替のスタイル(大きさ・縁取り)を埋める。 / Fills the fallback style (size, outline) from the skin text settings. */
         void fillStyle(FreeTypeFontParameter style);
 
         /** この代替フォントのグリフをスキン文字の基準線にそろえる縦ずれ。 / Vertical offset that aligns this fallback font with the skin text baseline. */
@@ -320,7 +320,6 @@ final class SystemFallbackGlyphs {
         FreeTypeFontParameter param = new FreeTypeFontParameter();
         owner.fillStyle(param);
         param.borderColor = new Color(param.borderColor);
-        param.shadowColor = new Color(param.shadowColor);
         return param;
     }
 
@@ -330,14 +329,12 @@ final class SystemFallbackGlyphs {
         }
         if (p1.size != p2.size || p1.flip != p2.flip) return true;
         if (Float.compare(p1.borderWidth, p2.borderWidth) != 0) return true;
-        if (p1.shadowOffsetX != p2.shadowOffsetX || p1.shadowOffsetY != p2.shadowOffsetY) return true;
         if (!Objects.equals(p1.borderColor, p2.borderColor)) return true;
-        if (!Objects.equals(p1.shadowColor, p2.shadowColor)) return true;
         return false;
     }
 
     /**
-     * 代替フォントのグリフを、スタイル(大きさ・縁取り・影など)と供給元の組ごとに一度だけラスタ化して共有するページ置き場。描画スレッド専用。
+     * 代替フォントのグリフを、スタイル(大きさ・縁取りなど)と供給元の組ごとに一度だけラスタ化して共有するページ置き場。描画スレッド専用。
      * <ul>
      * <li>共通代替フォントの組はスキンを替えても消さない。使われていない組は、数かページ数が上限を超えたときに古い順に捨てる。使用中の組は捨てない。</li>
      * <li>スキンが指定した供給元(TTF など)の組は、借り手がいなくなった時点で捨てる。</li>

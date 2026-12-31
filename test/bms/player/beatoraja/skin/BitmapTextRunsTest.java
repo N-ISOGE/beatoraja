@@ -273,6 +273,7 @@ public final class BitmapTextRunsTest {
         nominalWidthRegression(); markerReplacementRegression();
         sharedBitmapBorrowers(args.length == 0 ? "font/VL-Gothic-Regular.ttf" : args[0]);
         bitmapResetRegression(args.length == 0 ? "font/VL-Gothic-Regular.ttf" : args[0]);
+        shadowSharesFallbackPages(args.length == 0 ? "font/VL-Gothic-Regular.ttf" : args[0]);
         sharedGlobalSource();
         idleGlobalAtlases();
         imageRunsFollowHeight();
@@ -389,6 +390,36 @@ public final class BitmapTextRunsTest {
             com.badlogic.gdx.Gdx.files = previousFiles;
         }
         check(com.badlogic.gdx.Gdx.gl == null, "bitmap borrower cleanup stays CPU-only");
+    }
+
+    /**
+     * 影は描画時に別に描くので、影だけが違う文字は代替ページを共有し、影を変えても作り直さない。縁取りが違えば分ける。
+     * The shadow is a separate draw pass, so texts that differ only in shadow share fallback pages and changing the
+     * shadow rebuilds nothing. A different outline still gets its own pages.
+     */
+    private static void shadowSharesFallbackPages(String fontPath) {
+        com.badlogic.gdx.utils.GdxNativesLoader.load();
+        var previousFiles = com.badlogic.gdx.Gdx.files;
+        com.badlogic.gdx.Gdx.files = new com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files();
+        SkinFontSource shared = new SkinFontSource(new com.badlogic.gdx.files.FileHandle(fontPath), new String[0]);
+        SkinTextBitmap plain = text(data(), shared), shadowed = text(data(), shared), outlined = text(data(), shared);
+        try {
+            shadowed.setShadowOffset(new com.badlogic.gdx.math.Vector2(2, 3));
+            outlined.setOutlineWidth(4); // SDF 32px の既定縁取り(2)と異なる値 / differs from the SDF 32px default outline (2)
+            plain.prepareFont("B"); shadowed.prepareFont("B"); outlined.prepareFont("B");
+            SystemFallbackAtlas probe = SystemFallbackAtlas.acquire(plain.getFallbackParameter(), shared, false);
+            check(probe.borrowerCount() == 3 && probe.glyphCount() == 1,
+                    "texts that differ only in shadow share one raster, a different outline does not");
+            long revision = plain.getGlyphRevision();
+            plain.setShadowOffset(new com.badlogic.gdx.math.Vector2(4, 4));
+            plain.prepareFont("B");
+            check(plain.getGlyphRevision() == revision && probe.borrowerCount() == 3, "changing the shadow keeps the glyphs");
+            probe.release();
+        } finally {
+            plain.dispose(); shadowed.dispose(); outlined.dispose(); shared.dispose();
+            FontRenderRetirement.drainAfterBatch(null);
+            com.badlogic.gdx.Gdx.files = previousFiles;
+        }
     }
 
     /**
