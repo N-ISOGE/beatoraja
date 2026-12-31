@@ -255,6 +255,23 @@ public abstract class SkinLoader {
         }
     }
 
+    /**
+     * 制限付きプレビューでは、スキンフォルダに加えてインストール先の font/ にある TTF/OTF だけを読み取り用に許可する。
+     * A restricted preview may also read TTF/OTF files below the installation's font/ folder.
+     */
+    protected static Path requirePreviewFontPath(Path path) {
+        if (previewSkinRoot.get() != null && SkinFontSource.isScalablePath(path.toString())) {
+            try {
+                // Return the checked form: ".." after a link would resolve to another place in the file system.
+                return SkinPathPolicy.requireInside(Path.of("font"), path);
+            } catch (java.io.IOException outsideFontFolder) {
+                // Not an installed font; the skin folder check below decides.
+            }
+        }
+        requirePreviewPath(path);
+        return path;
+    }
+
     public static Texture getTexture(String path, boolean usecim) {
         return getTexture(path, usecim, false);
     }

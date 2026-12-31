@@ -65,6 +65,17 @@ public final class JSONSkinResourceLifecycleTest {
             if (!requestedFallbacks(root, "../outside.ttf").isEmpty()) {
                 throw new AssertionError("Fallback outside the preview root must be rejected");
             }
+            Path fonts = Path.of("font").toAbsolutePath();
+            Path bundled = fonts.resolve("VL-Gothic-Regular.ttf");
+            // The unnormalized form must not reach the file system: ".." after a link resolves differently there.
+            if (!requestedFallbacks(root, fonts.resolve("../font/VL-Gothic-Regular.ttf").toString()).equals(List.of(bundled.toString()))) {
+                throw new AssertionError("Installed fonts must be readable by their checked path");
+            }
+            for (String denied : new String[] { "OFL-NotoEmoji.txt", "../outside.ttf", "page.fnt" }) {
+                if (!requestedFallbacks(root, fonts.resolve(denied).toString()).isEmpty()) {
+                    throw new AssertionError("Only TTF/OTF files below font/ may be read: " + denied);
+                }
+            }
         } finally {
             previewRoot.remove();
             Files.delete(root);

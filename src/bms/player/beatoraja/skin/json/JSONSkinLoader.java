@@ -479,9 +479,7 @@ public class JSONSkinLoader extends SkinLoader {
 	}
 
 	Path resolveFontPath(Path skinPath, String fontPath) {
-		Path path = skinPath.getParent().resolve(fontPath);
-		requirePreviewPath(path);
-		return path;
+		return requirePreviewFontPath(skinPath.getParent().resolve(fontPath));
 	}
 
 	SkinFontSource getFontSource(String fontPath, String[] fallbackFontPaths) {
