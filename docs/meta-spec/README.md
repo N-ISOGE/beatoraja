@@ -17,7 +17,7 @@ beatoraja 안의 차이(판정 규칙, 컨트롤러 방식, 스킨 형식 등)�
 | 단계 | 하는 일 | 지금 |
 |---|---|---|
 | 1. 적기 | beatoraja 안의 차이를 속성과 조건으로 적는다 | 하는 중. 남은 것은 [분야별 규약](beatoraja/field-conventions.md) 10절 |
-| 2. 견주기 | 다른 BMS 구동기를 같은 속성으로 적어 보고, 들어가지 않는 것을 찾아 고친다 | 아직. beatoraja가 옮겨 온 다른 구동기의 규칙만 보았다 |
+| 2. 견주기 | 다른 BMS 구동기를 같은 속성으로 적어 보고, 들어가지 않는 것을 찾아 고친다 | 시작함. [건반 누르기](compare/key-press.md) 하나를 Pulsus 원본과 견주었다 |
 | 3. 틀 만들기 | 여러 번 쓰여 자리 잡은 항목을 골라 spec 템플릿으로 만든다 | 재료만 있다: [속성 하나를 적는 틀](method/attribute-discovery.md) 3절, [행동 하나를 적을 때의 질문](beatoraja/action-key-press.md) 5절, [새 규칙을 넣을 때 적을 것](beatoraja/engine-agreement.md) |
 | 4. 약속하기 | 둘 이상의 구동기가 같은 뜻으로 읽고 쓰는 것을 확인한 항목만 인터페이스로 삼는다 | 아직 |
 
@@ -34,6 +34,7 @@ docs/meta-spec/
   foundation/   무엇을 기준으로 나누나 (게임 연구의 모델, 문헌)
   method/       속성과 조건을 어떻게 찾고 적나
   beatoraja/    그 방법을 beatoraja에 적용한 결과
+  compare/      다른 구동기를 같은 질문으로 적어 견준 결과
   verification.md   무엇을 어디까지 확인했나
 ```
 
@@ -50,6 +51,7 @@ docs/meta-spec/
 | | [판정 규칙 비교표](beatoraja/rule-comparison.md) | 규칙마다 실제 값은 얼마인가 |
 | | [구동기 합의안](beatoraja/engine-agreement.md) | 그 값을 어떻게 다루기로 할까 |
 | | [묶음 도구와의 경계](beatoraja/package-tool-boundary.md) | 곡 묶음을 받고 갱신하는 도구와 어디서 만나나 |
+| 비교 | [다른 구동기와 견주기: 건반 누르기](compare/key-press.md) | 같은 질문이 다른 BMS 구동기에도 통하나 |
 | 확인 | [확인 기록](verification.md) | 근거, 어긋난 곳, 돌려 볼 사례, 모르는 것 |
 
 ## 읽는 순서

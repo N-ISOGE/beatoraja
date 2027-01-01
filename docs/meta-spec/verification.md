@@ -65,7 +65,7 @@
 | D | CN·HCN 끝의 늦은 BD 일부에 닿을 수 없다. 끝 표는 5키 250, 9키 283인데, 놓침 처리는 일반 노트 폭(5키 150, 9키 183)으로 먼저 끝난다(RANK 3) | `P JudgeProperty.java:14, 36`, `P JudgeManager.java:604-605, 644-645, 665-674` | 표에 적힌 폭과 실제가 다르다. 7·24키는 두 값이 같아 문제없음 |
 | E | HCN 간격의 주석은 ms인데 값 200000은 마이크로초다 | `P JudgeManager.java:24-26` | 주석만 |
 | F | LR2 시험 README는 주 규칙에서 EASY·NORMAL·HARD·HAZARD만 된다고 적지만, 보조에서는 ASSIST EASY·EX HARD도 바꿔서 실행한다는 말이 없다 | `test/resources/play/lunatic-rave2/README.md`, `P LunaticRave2GrooveGauge.java:18-24` | 설명 부족 |
-| G | **주 규칙 Pulsus로 치면 건반 소리와 키 빔이 나오지 않는다.** 누름을 처리하는 길에서 소리와 빔을 부르기 전에 돌아간다. dev `b385d711`도 같다 | `P JudgeManager.java:302-305, 524-549`. 빔을 켜는 곳은 `P JudgeManager.java:453`과 `P LunaticRave2JudgeManager.java:245`뿐 | 플레이에 바로 느껴질 수 있다. 미확인 |
+| G | **주 규칙 Pulsus로 치면 건반 소리와 키 빔이 나오지 않는다.** 누름을 처리하는 길에서 소리와 빔을 부르기 전에 돌아간다. dev `b385d711`도 같다. 원본 Pulsus는 둘 다 낸다([견주기](compare/key-press.md)) | `P JudgeManager.java:302-305, 524-549`. 빔을 켜는 곳은 `P JudgeManager.java:453`과 `P LunaticRave2JudgeManager.java:245`뿐 | 플레이에 바로 느껴질 수 있다. 미확인 |
 | H | 주 규칙 Angolmois로 치면 키 빔이 켜지지 않는다. 소리는 난다 | `P AngolmoisJudgeManager.java:35-55, 82-84` | 화면만. 미확인 |
 
 ## 3. 숫자 재대조 (자체 검토)
@@ -289,7 +289,7 @@
 - 읽은 jbms-parser 소스가 배포 파일 `lib/jbms-parser.jar`와 같은 판인지.
 - 어긋남 A가 실제로 예외를 내는지, 그때 화면이 어떻게 되는지.
 - 속도·배치 변경 옵션을 함께 쓴 Angolmois. 채보를 바꾼 뒤에도 BPM과 STOP은 원문에서 다시 읽으므로 어긋날 여지가 있다 (`P AngolmoisChart.java:80-102`).
-- Pulsus, Angolmois, LR2 원본의 동작. 코드가 적은 출처만 봤고 원본과 대조하지 않았다.
+- Angolmois, LR2 원본의 동작. 코드가 적은 출처만 봤고 원본과 대조하지 않았다. Pulsus 원본은 건반 누르기만 소스로 대조했고([견주기](compare/key-press.md)), 나머지는 대조하지 않았다.
 - `OpenAL`과 `AudioDevice`를 못 열 때의 동작.
 - 코스 도중 게임을 끄면 되돌리기 전의 게이지 선택이 저장되는지.
 - 리플레이, 점수 DB, 난이도표 파일을 읽지 못했을 때의 처리.
