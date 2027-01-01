@@ -1035,8 +1035,12 @@ public final class MainController {
 			return;
 		}
 		SongDownloadService.BatchResult result = download.submitAll(missing, tableUrl);
-		showDownloadMessage(DownloadText.get("DOWNLOAD_COURSE", result.requested(), result.active(), result.rejected())
-				+ (result.requested() + result.active() > 0 ? " " + cancelHint() : ""), 5000, Color.LIME);
+		// 曲リストに重ならないよう、操作の案内は別の行に出す
+		if (result.requested() + result.active() > 0) {
+			drawDownloadMessage(cancelHint(), 5000, Color.LIME);
+		}
+		showDownloadMessage(DownloadText.get("DOWNLOAD_COURSE", result.requested(), result.active(), result.rejected()),
+				5000, Color.LIME);
 	}
 
 	/** 配布サイトがあれば開き、ダウンロードできない理由とその結果を表示する */

@@ -150,7 +150,7 @@ public final class SongDownloadServiceTest {
 		SongData withSite = new SongData();
 		withSite.setUrl("https://example.com/site");
 		String none = SongDownloadService.unavailableMessage("", null, withSite);
-		check(none.startsWith("No song downloader is selected") && none.contains("External Tools"), none);
+		check(none.startsWith("No downloader selected") && none.contains("External Tools"), none);
 		List<String> opened = new ArrayList<>();
 		check(SongDownloadService.openDownloadSite(null, withSite, opened::add).equals(SongDownloadService.DOWNLOAD_SITE_OPENED)
 				&& opened.equals(List.of("https://example.com/site")), "the site is opened once: " + opened);
@@ -165,6 +165,15 @@ public final class SongDownloadServiceTest {
 
 		String notFound = SongDownloadService.unavailableMessage("ipfs", null, new SongData());
 		check(notFound.contains("tools/ipfs/" + DownloaderManifest.FILE_NAME), notFound);
+
+		// 標準スキン（1280x720）の曲リストに重ならない長さ（半角で59文字分）
+		for (java.util.Locale locale : List.of(java.util.Locale.ROOT, java.util.Locale.JAPAN)) {
+			var texts = java.util.ResourceBundle.getBundle("resources.UIResources", locale);
+			for (String key : List.of("NOT_SELECTED", "NOT_FOUND", "DISABLED", "REFUSED", "INCOMPATIBLE", "NO_HASH", "UNAVAILABLE")) {
+				String text = texts.getString("DOWNLOAD_" + key).replace("{0}", "tools/ipfs/tool.json");
+				check(text.chars().map(c -> c < 0x80 ? 1 : 2).sum() <= 59, "the reason fits beside the song list: " + text);
+			}
+		}
 	}
 
 	/** 起動前（順番待ちだけ）の状態で、コースの一括要求・表示・取り消しを確認する */
