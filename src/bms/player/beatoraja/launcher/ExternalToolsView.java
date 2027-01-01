@@ -19,7 +19,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 public final class ExternalToolsView {
-    @FXML private ComboBox<String> downloader, generator, quality;
+    @FXML private ComboBox<String> downloader, generator, quality, downloadSiteKey;
     @FXML private ComboBox<PreviewSetting> policy;
     @FXML private CheckBox upgrade;
     @FXML private Spinner<Integer> seconds, cache;
@@ -35,6 +35,13 @@ public final class ExternalToolsView {
     @FXML private void initialize() {
         policy.getItems().setAll(PreviewSetting.values());
         quality.getItems().setAll("fast","standard","quality");
+        downloadSiteKey.getItems().setAll(Config.DOWNLOAD_SITE_KEYS);
+        downloadSiteKey.setConverter(new StringConverter<>() {
+            public String fromString(String value) { return value; }
+            public String toString(String key) {
+                return key==null ? "" : resources.getString("DOWNLOAD_SITE_KEY_"+(key.isEmpty() ? "OFF" : key));
+            }
+        });
         seconds.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(5,30,30));
         cache.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(32,8192,512,32));
         generator.valueProperty().addListener((o,old,id) -> refresh());
@@ -52,6 +59,7 @@ public final class ExternalToolsView {
         policy.setValue(config.getPreviewMode());
         quality.setValue(config.getBrewerQuality());
         upgrade.setSelected(config.isBrewerUpgrade());
+        downloadSiteKey.setValue(config.getDownloadSiteKey());
         seconds.getValueFactory().setValue(config.getBrewerSeconds());
         cache.getValueFactory().setValue(config.getBrewerCacheMiB());
         scan(config.getDownloader(),config.getPreviewProvider());
@@ -63,6 +71,7 @@ public final class ExternalToolsView {
         config.setDownloader(id);
         config.selectPreview(generator.getValue(),policy.getValue());
         config.setBrewerOptions(seconds.getValue(),cache.getValue(),quality.getValue(),upgrade.isSelected());
+        config.setDownloadSiteKey(downloadSiteKey.getValue());
     }
 
     @FXML void rescan() { scan(downloader.getValue(),generator.getValue()); }

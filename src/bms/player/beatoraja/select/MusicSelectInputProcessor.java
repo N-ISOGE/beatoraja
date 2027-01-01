@@ -304,7 +304,11 @@ public final class MusicSelectInputProcessor {
             bar.input();
             select.setPanelState(0);
 
-            if (current instanceof SelectableBar) {
+            final String siteKey = select.main.getConfig().getDownloadSiteKey();
+            if (current instanceof SongBar song && !song.existsSong() && !siteKey.isEmpty()
+                    && property.isPressed(input, MusicSelectKey.valueOf(siteKey), true)) {
+                select.executeEvent(EventType.open_download_site);
+            } else if (current instanceof SelectableBar) {
                 if (property.isPressed(input, PLAY, true) || input.isControlKeyPressed(ControlKeys.RIGHT) || input.isControlKeyPressed(ControlKeys.ENTER)) {
                     // play
                     select.selectSong(BMSPlayerMode.PLAY);

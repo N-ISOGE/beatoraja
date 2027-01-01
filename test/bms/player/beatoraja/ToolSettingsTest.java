@@ -49,6 +49,13 @@ public final class ToolSettingsTest {
             config.setBrewerOptions(15,256,"standard",false);
             config = roundTrip(root,config);
             assert !config.isBmsBrewerEnabled() && config.getPreviewMode()==PreviewSetting.ON;
+            assert config.getDownloadSiteKey().equals("REPLAY");
+            config.setDownloadSiteKey("");
+            config = roundTrip(root,config);
+            assert config.getDownloadSiteKey().isEmpty();
+            assert load(root,"{\"downloadSiteKey\":\"PLAY\"}").getDownloadSiteKey().equals("REPLAY");
+            for (String key : Config.DOWNLOAD_SITE_KEYS)
+                assert key.isEmpty() || bms.player.beatoraja.select.MusicSelectKeyProperty.MusicSelectKey.valueOf(key)!=null;
             assert config.getBrewerSeconds()==15 && config.getBrewerCacheMiB()==256
                     && config.getBrewerQuality().equals("standard") && !config.isBrewerUpgrade();
             config.selectPreview("bmsbrewer",PreviewSetting.AUTO);

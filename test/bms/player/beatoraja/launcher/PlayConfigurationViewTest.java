@@ -292,8 +292,16 @@ public final class PlayConfigurationViewTest {
             view.rescan();
             if (open.isDisable() || !"demo".equals(config.getDownloader()))
                 throw new AssertionError("Selected downloader");
+            @SuppressWarnings("unchecked")
+            var siteKey = (ComboBox<String>) fields.get("downloadSiteKey");
+            if (!"REPLAY".equals(siteKey.getValue())
+                    || siteKey.getItems().stream().anyMatch(key -> siteKey.getConverter().toString(key).isBlank()))
+                throw new AssertionError("Download site key: "+locale);
+            siteKey.setValue("AUTO");
             downloader.setValue("");
             view.commit(config);
+            if (!"AUTO".equals(config.getDownloadSiteKey()))
+                throw new AssertionError("Download site key is not saved");
             if (!open.isDisable() || !config.getDownloader().isEmpty())
                 throw new AssertionError("Cleared downloader");
             var brewer = java.nio.file.Files.createDirectories(root.resolve("tools/bmsbrewer"));
