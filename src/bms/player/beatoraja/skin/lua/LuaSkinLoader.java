@@ -55,6 +55,10 @@ public class LuaSkinLoader extends JSONSkinLoader {
 		super(state, c, new SkinLuaAccessor(false));
 	}
 
+	public LuaSkinLoader(MainState state, Config config, Path sandboxRoot) {
+		super(state, config, new SkinLuaAccessor(false, sandboxRoot));
+	}
+
 	@Override
 	public SkinHeader loadHeader(Path p) {
 		SkinHeader header = null;

@@ -1,6 +1,7 @@
 package bms.player.beatoraja.skin.lua;
 
 import bms.player.beatoraja.external.DesktopActions;
+import bms.player.beatoraja.preview.PreviewGuard;
 import java.net.URI;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -38,7 +39,7 @@ final class SkinRuntimeLuaApiExporter implements LuaApiExporter, Disposable {
     @Override public void export(LuaTable table) {
         table.set("open_url", new OneArgFunction() {
             @Override public LuaValue call(LuaValue url) {
-                if (!enabled || disposed) return LuaValue.FALSE;
+                if (!enabled || disposed || PreviewGuard.blocks("lua open_url")) return LuaValue.FALSE;
                 try {
                     if (!userAction.getAsBoolean()) return LuaValue.FALSE;
                     URI uri = SkinAsyncHttp.validateUrl(url.checkjstring());

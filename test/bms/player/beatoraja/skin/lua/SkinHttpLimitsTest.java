@@ -65,6 +65,8 @@ public final class SkinHttpLimitsTest {
         BODIES.put("/maximum", new byte[SkinHttpBody.MAX_BYTES]);
         LuaTable sync = new LuaTable();
         new SkinHttpLuaApiExporter().export(sync);
+        check(!sync.get("http_get").call(LuaValue.valueOf("http://127.0.0.1/lines")).isnil(),
+                "Synchronous HTTP keeps reaching local services");
         for (String name : new String[] {"http_get", "http_get_lines"}) {
             check(sync.get(name).call(LuaValue.valueOf("http://8.8.8.8/large")).isnil(), "Default limit: " + name);
             check(LAST.get().closed && LAST.get().disconnected, "Failed synchronous request closes resources");

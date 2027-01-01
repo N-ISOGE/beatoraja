@@ -25,6 +25,8 @@ import com.badlogic.gdx.controllers.Controller;
 import com.badlogic.gdx.controllers.Controllers;
 import com.badlogic.gdx.utils.Array;
 
+import bms.player.beatoraja.preview.PreviewGuard;
+
 /**
  * luajavaを使用している旧スキン向けのfacadeクラス.
  * 限定的なJavaクラス/メソッドへのアクセスを提供する.
@@ -143,6 +145,7 @@ final class LegacySkinLuaApi {
 		facade.set("mkdir", new OneArgFunction() {
 			@Override
 			public LuaValue call(LuaValue ignored) {
+				if (PreviewGuard.blocks("lua file write")) return LuaValue.FALSE;
 				try {
 					Files.createDirectory(pathResolver.resolve(path.toString()));
 					return LuaValue.TRUE;

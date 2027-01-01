@@ -116,6 +116,8 @@
 | IR への送信 | `IsolatedIRConnection` の送信（プレイデータ・コース・レビュー・登録） |
 | Lua の設定変更・イベント | `main_state` の `set_volume_*` / `set_equalizer_*` / `reset_equalizer` / `set_effect_*` / `event_exec` は `false` を返す |
 | Lua の音 | `audio_play` / `audio_loop` / `audio_preload` / `audio_stop` / `audio_dispose` |
+| Lua のファイル変更 | `main_state` の `file_write` / `file_append` / `file_clear` / `file_mkdir` / `file_delete` と、互換 facade の `File:mkdir` は `false` を返す。読み込みは通常と同じ |
+| Lua からのブラウザー起動 | `open_url` は `false` を返す |
 | スキンのイベント | デモ画面の `executeEvent` は何もしない。プレビューにはマウス・キー入力を渡さない |
 
 ### Lua の io（仮想ファイル）
@@ -126,6 +128,22 @@
 - 書き込み（`w` / `a` / `r+` など）は仮想ファイルにだけ行う。追記・更新は実ファイルの内容をコピーしてから行う。ディレクトリは作らない。
 - `io.tmpfile()` はメモリ上のファイルになる。
 - 仮想ファイルはプレビューごとに別。スキン・オプション・オフセットを変えるとプレビューを作り直すので、消える。
+- 仮想ファイルは 1 ファイル 8 MiB、プレビュー 1 回の合計で 32 MiB まで（開いている `io.tmpfile()` も含む）。超える書き込みは失敗する。
+
+### 通信とフォルダ外の読み込みの禁止（任意設定）
+
+ランチャーのスキン設定にある「スキンのプレビューで通信とフォルダ外の読み込みを禁止」（`restrictSkinPreviewEffects`、初期値はオフ）を有効にすると、上記に加えて次の範囲に制限する。プレイと練習モードには影響しない。
+
+| 対象 | 読み込める範囲 |
+|---|---|
+| 画像・動画・ビットマップフォント | スキンルート（通常は `skin/`）の中。`../system.png` のように、別のフォルダと素材を共有できる |
+| TTF・OTF・TTC フォント | スキンルートの中と、本体の `font/` の中 |
+| JSON の `include`、Lua の `io`・`require`・`main_state.file_*` | スキン本体のファイルがあるフォルダの中 |
+| LR2 の `#INCLUDE` | スキンルートの中 |
+
+- どの範囲でも、その下にあるシンボリックリンクとジャンクションはたどらない。
+- Lua の HTTP・音声 API、`os`、`luajava` 互換 facade は使えない。
+- `skin_config.get_path()` はスキンルート内のパスを返すが、Lua から読める範囲は広がらない。
 
 ## 制限
 

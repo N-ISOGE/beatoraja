@@ -1,8 +1,10 @@
 package bms.player.beatoraja.skin;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.InputStream;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -51,6 +53,8 @@ final class BitmapFontLoader {
 	private static final Pattern PAGE_ID_PATTERN = Pattern.compile(".*id=(\\d+)");
 	private static final Pattern PAGE_FILE_PATTERN = Pattern.compile(".*file=\"?([^\"]+)\"?");
 	private static final int FNT_READ_BUFFER_SIZE = 65536;
+	/** 読み込む .fnt の上限。 / Upper bound for a .fnt file. */
+	private static final int MAX_FONT_BYTES = 32 * 1024 * 1024;
 	private static final int PAGE_LOAD_PARALLELISM = Math.min(8, Math.max(1, Runtime.getRuntime().availableProcessors()));
 
 	private static final class PageLoadExecutorHolder {
@@ -82,6 +86,14 @@ final class BitmapFontLoader {
 	 * after disposing any textures already loaded.
 	 */
 	static CacheableBitmapFont load(Path _fontPath, int _type, boolean usecim, boolean useMipMaps) {
+		return load(_fontPath, _type, usecim, useMipMaps, null);
+	}
+
+	/**
+	 * previewRoot が null でなければ制限付きプレビューとして .fnt をその範囲内に限る(ページ画像は SkinLoader が検査する)。
+	 * When previewRoot is non-null, a restricted preview limits the .fnt to that root (SkinLoader checks the page images).
+	 */
+	static CacheableBitmapFont load(Path _fontPath, int _type, boolean usecim, boolean useMipMaps, Path previewRoot) {
 		BitmapFont.BitmapFontData _fontData = null;
 		Array<TextureRegion> _regions = null;
 		BitmapFont _font = null;
@@ -93,8 +105,9 @@ final class BitmapFontLoader {
 		Map<Integer, BitmapFont.Glyph> _supplementaryGlyphs = Collections.emptyMap();
 
 		try {
+			if (previewRoot != null) SkinPathPolicy.requireInside(previewRoot, _fontPath);
 			FileHandle fontFile = new FileHandle(_fontPath.toFile());
-			ParsedFontFile parsed = parseFontFile(fontFile);
+			ParsedFontFile parsed = parseFontFile(fontFile, previewRoot);
 			_fontData = parsed.fontData;
 			_supplementaryGlyphs = parsed.supplementaryGlyphs;
 
@@ -144,13 +157,21 @@ final class BitmapFontLoader {
 
 	/** .fnt を 1 パスでパースし、BitmapFontData・補助平面グリフ・ヘッダ寸法を返す。 */
 	static ParsedFontFile parseFontFile(FileHandle fontFile) {
+		return parseFontFile(fontFile, null);
+	}
+
+	/**
+	 * スキン定義と同じ規則(BOM・UTF-8・MS932・MS949)で解読してからパースする。
+	 * Decodes with the same rules as skin definitions (BOM, UTF-8, MS932, MS949) before parsing.
+	 */
+	static ParsedFontFile parseFontFile(FileHandle fontFile, Path previewRoot) {
 		BitmapFont.BitmapFontData data = new BitmapFont.BitmapFontData();
 		data.fontFile = fontFile;
 		data.flipped = false;
 		data.name = fontFile.nameWithoutExtension();
 
 		try (BufferedReader reader = new BufferedReader(
-				new InputStreamReader(fontFile.read(), StandardCharsets.UTF_8), FNT_READ_BUFFER_SIZE)) {
+				new StringReader(SkinTextReader.decode(readFontBytes(fontFile, previewRoot))), FNT_READ_BUFFER_SIZE)) {
 			FontHeader header = parseHeader(reader, data);
 			parsePages(reader, fontFile, data, header.pageCount());
 
@@ -170,6 +191,37 @@ final class BitmapFontLoader {
 					glyphs.glyphYOffset());
 		} catch (Exception ex) {
 			throw new GdxRuntimeException("Error loading font file: " + fontFile, ex);
+		}
+	}
+
+	/**
+	 * 制限付きプレビューは範囲内の通常ファイルだけを読む。通常プレイはハンドルから上限付きで読み、リンクなら警告する。
+	 * A restricted preview reads only regular files inside the root. Normal play reads the handle with a size cap
+	 * and warns when the path is a symlink or junction.
+	 */
+	private static byte[] readFontBytes(FileHandle fontFile, Path previewRoot) throws IOException {
+		if (previewRoot != null) {
+			Path path = fontFile.file().toPath();
+			SkinPathPolicy.requireInside(previewRoot, path);
+			return SkinPathPolicy.read(path, MAX_FONT_BYTES);
+		}
+		Path path = fontFile.file().toPath();
+		if (SkinPathPolicy.isSymlinkOrJunction(path)) {
+			Logger.getGlobal().warning("Skin file uses symlink or junction: " + path);
+		}
+		try (InputStream in = fontFile.read()) {
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			byte[] buffer = new byte[FNT_READ_BUFFER_SIZE];
+			int total = 0;
+			int read;
+			while ((read = in.read(buffer)) != -1) {
+				total += read;
+				if (total > MAX_FONT_BYTES) {
+					throw new IOException("Font file too large: " + fontFile);
+				}
+				out.write(buffer, 0, read);
+			}
+			return out.toByteArray();
 		}
 	}
 

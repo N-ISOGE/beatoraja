@@ -39,6 +39,7 @@ import bms.player.beatoraja.select.bar.SongBar;
 import bms.player.beatoraja.skin.MockTextureEnvironment;
 import bms.player.beatoraja.skin.Skin;
 import bms.player.beatoraja.skin.SkinHeader;
+import bms.player.beatoraja.skin.SkinLoader;
 import bms.player.beatoraja.skin.SkinPropertyMapper;
 import bms.player.beatoraja.skin.SkinType;
 import bms.player.beatoraja.skin.lua.SkinLuaAccessor;
@@ -53,6 +54,9 @@ public final class SkinPreviewSandboxTest {
 		guardScopesNestAndCount();
 		sideEffectsAreBlocked();
 		luaIoWritesStayInMemory();
+		luaFileAndBrowserApisAreBlocked();
+		luaPreviewOutputIsBounded();
+		restrictedLuaIoUsesTheSameVirtualFiles();
 		luaMainStateWritesAreBlocked();
 		demoDecideLoopsFromZero();
 		fixturesAreDeterministic();
@@ -64,6 +68,8 @@ public final class SkinPreviewSandboxTest {
 		previewPausesSeeksAndRewinds();
 		resultScenariosChangeTheScore();
 		courseScenarioFailsMidway();
+		restrictedPreviewLoadsBundledLuaSkins();
+		restrictedPreviewSharesImagesOnlyInsideTheSkinRoot();
 		System.out.println("SkinPreviewSandboxTest: OK");
 	}
 
@@ -169,6 +175,80 @@ public final class SkinPreviewSandboxTest {
 			// 外へのアクセス制限はプレビュー中も同じ
 			PreviewGuard.run(new PreviewSandbox(), () -> lua.exec("assert(io.open('../outside.txt','w')==nil)"));
 			check(!Files.exists(root.getParent().resolve("outside.txt")), "sandbox boundary kept");
+		} finally {
+			delete(root);
+		}
+	}
+
+	/** 通常のプレビューでも main_state.file_* と旧 File facade はディスクを変更せず、ブラウザーも開かない */
+	private static void luaFileAndBrowserApisAreBlocked() throws Exception {
+		final Path root = Files.createTempDirectory("preview-lua-file-api");
+		try {
+			Files.writeString(root.resolve("real.txt"), "real");
+			final SkinLuaAccessor lua = new SkinLuaAccessor(true);
+			lua.setDirectory(root);
+			lua.exportMainStateAccessor(null);
+			final PreviewSandbox sandbox = new PreviewSandbox();
+			PreviewGuard.run(sandbox, () -> lua.exec(
+					"assert(not file_write('real.txt','x')); assert(not file_append('real.txt','x')); assert(not file_clear('real.txt')); "
+					+ "assert(not file_delete('real.txt')); assert(not file_mkdir('made')); "
+					+ "assert(not luajava.newInstance('java.io.File','made'):mkdir()); "
+					+ "assert(file_read_lines('real.txt')[1]=='real'); assert(not open_url('https://example.com'))"));
+			check(Files.readString(root.resolve("real.txt")).equals("real"), "real file untouched");
+			check(!Files.exists(root.resolve("made")), "no directory created on disk");
+			eq(sandbox.blockedCount("lua file write"), 6, "file writes blocked");
+			eq(sandbox.blockedCount("lua open_url"), 1, "browser blocked");
+			lua.exec("assert(file_write('real.txt','played'))");
+			check(Files.readString(root.resolve("real.txt")).equals("played"), "normal play still writes");
+			lua.dispose();
+		} finally {
+			delete(root);
+		}
+	}
+
+	/** プレビュー中の仮想ファイルは 1 ファイル 8MB・合計 32MB まで。超える書き込みは失敗し、ディスクにも書かない */
+	private static void luaPreviewOutputIsBounded() throws Exception {
+		final Path root = Files.createTempDirectory("preview-lua-cap");
+		try {
+			final SkinLuaAccessor lua = new SkinLuaAccessor(false);
+			lua.setDirectory(root);
+			final PreviewSandbox sandbox = new PreviewSandbox();
+			PreviewGuard.run(sandbox, () -> lua.exec(
+					"local s=string.rep('x', 4*1024*1024); "
+					+ "local f=assert(io.open('a.bin','w')); assert(f:write(s)); assert(f:write(s)); assert(f:write('y')==nil); f:close(); "
+					+ "local n=0; for i=1,8 do local g=assert(io.open('f'..i..'.bin','w')); if g:write(s) then n=n+1 end; g:close() end; "
+					+ "assert(n==6, 'files written: '..n)"));
+			eq(sandbox.readFile(root.resolve("a.bin")).length, 8 * 1024 * 1024, "per-file cap keeps the earlier writes");
+			try (Stream<Path> files = Files.list(root)) {
+				eq((int) files.count(), 0, "nothing on disk");
+			}
+		} finally {
+			delete(root);
+		}
+	}
+
+	/** 制限付きプレビューの io も仮想ファイルを使う。更新モードの書き込みを保持し、合計の上限も同じ */
+	private static void restrictedLuaIoUsesTheSameVirtualFiles() throws Exception {
+		final Path root = Files.createTempDirectory("restricted-lua-io");
+		try {
+			Files.writeString(root.resolve("real.txt"), "real");
+			final String update = "local u=assert(io.open('real.txt','r+')); assert(u:write('R')); u:close(); "
+					+ "local a=assert(io.open('real.txt','a+')); assert(a:write('+')); a:close(); "
+					+ "local r=assert(io.open('real.txt','r')); assert(r:read('*a')=='Real+', 'updates are kept'); r:close(); "
+					+ "assert(io.open('../outside.txt','w')==nil)";
+			PreviewGuard.run(new PreviewSandbox(), () -> new SkinLuaAccessor(false, root).exec(update));
+			// PreviewGuard の外でもディスクには書かない
+			new SkinLuaAccessor(false, root).exec(update);
+			PreviewGuard.run(new PreviewSandbox(), () -> new SkinLuaAccessor(false, root).exec(
+					"local s=string.rep('x', 4*1024*1024); local n=0; "
+					+ "for i=1,6 do local g=assert(io.open('f'..i..'.bin','w')); if g:write(s) then n=n+1 end; g:close() end; "
+					+ "local t={}; for i=1,4 do t[i]=assert(io.tmpfile()); if t[i]:write(s) then n=n+1 end end; "
+					+ "assert(n==8, 'files written: '..n); "
+					+ "t[1]:close(); assert(t[4]:write(s), 'closing a temporary file frees its share')"));
+			check(Files.readString(root.resolve("real.txt")).equals("real"), "real file untouched");
+			try (Stream<Path> files = Files.list(root)) {
+				eq((int) files.count(), 1, "nothing new on disk");
+			}
 		} finally {
 			delete(root);
 		}
@@ -581,6 +661,66 @@ public final class SkinPreviewSandboxTest {
 			check(timer.isTimerOn(TIMER_FULLCOMBO_2P), "2P full combo timer");
 			check(player.getBattleGaugeLog() != null && player.getBattleGaugeLog()[0].size > 0, "2P gauge log");
 			context.dispose();
+		} finally {
+			Gdx.files = oldFiles;
+		}
+	}
+
+	/** 標準の Lua スキンは親フォルダ(skin/default)の画像を使う。制限付きプレビューでも同じ内容で読み込める */
+	private static void restrictedPreviewLoadsBundledLuaSkins() throws Exception {
+		for (var entry : java.util.Map.of("decide/decide", SkinType.DECIDE, "play/play7", SkinType.PLAY_7KEYS,
+				"result/result", SkinType.RESULT).entrySet()) {
+			final String path = "skin/default/" + entry.getKey() + ".luaskin";
+			final int normal = previewObjects(new Config(), entry.getValue(), path, false);
+			check(normal > 0, "loads without the restriction: " + path);
+			eq(previewObjects(new Config(), entry.getValue(), path, true), normal, "loads with the restriction: " + path);
+		}
+	}
+
+	/** 画像はスキンルート内の別フォルダからも読めるが、ルートの外は読めない。Lua の直接アクセスはスキンフォルダ内だけ */
+	private static void restrictedPreviewSharesImagesOnlyInsideTheSkinRoot() throws Exception {
+		final Path base = Files.createTempDirectory("preview-shared-image").toRealPath();
+		try {
+			final Path root = base.resolve("skin");
+			final Path own = Files.createDirectories(root.resolve("own"));
+			final Path shared = Files.createDirectories(root.resolve("shared"));
+			Files.copy(Path.of("skin/default/system.png"), shared.resolve("image.png"));
+			Files.copy(Path.of("skin/default/system.png"), base.resolve("outside.png"));
+			final Config config = new Config();
+			config.setSkinpath(root.toString().replace('\\', '/'));
+			final Path skin = own.resolve("main.luaskin");
+			final String definition = "assert(io.open('../shared/image.png','rb')==nil, 'Lua must stay in the skin folder'); "
+					+ "assert(skin_config==nil or skin_config.get_path('../shared/image.png')~=nil, 'shared paths can be named'); "
+					+ "return {type=6, name='t', w=1280, h=720, source={{id=0, path='%s'}}, "
+					+ "image={{id='i', src=0, x=0, y=0, w=8, h=8}}, destination={{id='i', dst={{x=0, y=0, w=8, h=8}}}}}";
+			Files.writeString(skin, definition.formatted("../shared/image.png"));
+			check(previewObjects(config, SkinType.DECIDE, skin.toString(), true) > 0, "image inside the skin root");
+			Files.writeString(skin, definition.formatted("../../outside.png"));
+			check(previewObjects(config, SkinType.DECIDE, skin.toString(), true) <= 0, "image outside the skin root");
+		} finally {
+			delete(base);
+		}
+	}
+
+	/** プレビューとして読み込んだスキンのオブジェクト数。読み込めなければ -1 */
+	private static int previewObjects(Config config, SkinType type, String path, boolean restricted) throws Exception {
+		GdxNativesLoader.load();
+		final var oldFiles = Gdx.files;
+		Gdx.files = new Lwjgl3Files();
+		try (var gl = new MockTextureEnvironment()) {
+			config.setAudioConfig(new AudioConfig());
+			final MainController main = allocate(MainController.class);
+			set(main, MainController.class, "config", config);
+			final PreviewContext context = new PreviewContext(new AtomicLong(1_000_000_000L)::get,
+					new PlayerResource(null, config, new PlayerConfig()), new IntMap<>());
+			return PreviewGuard.call(context.sandbox(), () -> {
+				final MainState demo = PreviewStates.create(main, context, type);
+				final Skin skin = SkinLoader.loadConfigurationPreview(demo, type, new SkinConfig(path), restricted);
+				if (skin == null) return -1;
+				final int count = skin.getAllSkinObjects().length;
+				skin.dispose();
+				return count;
+			});
 		} finally {
 			Gdx.files = oldFiles;
 		}

@@ -1,5 +1,7 @@
 package bms.player.beatoraja.launcher;
 
+import javafx.scene.control.CheckBox;
+import bms.player.beatoraja.Config;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -31,6 +33,7 @@ public final class SkinConfigurationViewTest {
 	}
 
 	public static void main(String[] args) throws Exception {
+		verifyPreviewRestrictionConfig();
 		Path root = Files.createTempDirectory("skin-scan-test");
 		Path outside = Files.createTempDirectory("skin-scan-outside-test");
 		try {
@@ -44,7 +47,10 @@ public final class SkinConfigurationViewTest {
 			}
 
 			List<Path> paths = scan(root);
-			assertEquals(List.of(actualSkin), paths);
+			Path linkedSkin = root.resolve("outside").resolve("outside.lr2skin");
+			if (paths.size() != 2 || !paths.contains(actualSkin) || !paths.contains(linkedSkin)) {
+				throw new AssertionError("Expected [" + actualSkin + ", " + linkedSkin + "] without cycle, got " + paths);
+			}
 		} finally {
 			deleteTree(root);
 			deleteTree(outside);
@@ -57,6 +63,24 @@ public final class SkinConfigurationViewTest {
                 ResourceBundle.getBundle("resources.UIResources", Locale.ROOT));
         Parent root = loader.load();
         SkinConfigurationView view = loader.getController();
+        var setting = (CheckBox) loader.getNamespace().get("restrictSkinPreviewEffects");
+        var system = new Config();
+        Path fixture = Files.createTempDirectory("skin-settings");
+        try {
+            system.setSkinpath(fixture.toString());
+            view.update(system);
+            if (setting.isSelected()) throw new AssertionError("Legacy default must preserve preview behavior");
+            setting.fire();
+            if (!system.isRestrictSkinPreviewEffects()) throw new AssertionError("Checkbox must update system config");
+            var json = new com.badlogic.gdx.utils.Json();
+            var reloaded = json.fromJson(Config.class, json.toJson(system));
+            view.update(reloaded);
+            if (!setting.isSelected()) throw new AssertionError("Saved restriction must load in the skin tab");
+            setting.fire();
+            if (reloaded.isRestrictSkinPreviewEffects()) throw new AssertionError("Restriction must be reversible");
+        } finally {
+            Files.delete(fixture);
+        }
         var player = new PlayerConfig();
         var playerField = SkinConfigurationView.class.getDeclaredField("player");
         playerField.setAccessible(true); playerField.set(view, player);
@@ -107,6 +131,27 @@ public final class SkinConfigurationViewTest {
         System.out.println("SkinConfigurationView Notes Offset Center passed (real FXML, placement, choices, save/history/restore/reset)");
         return root;
     }
+
+	/** Headless check with the same Json settings as Config.write and Config.read. */
+	private static void verifyPreviewRestrictionConfig() {
+		var reader = new com.badlogic.gdx.utils.Json();
+		reader.setIgnoreUnknownFields(true);
+		var legacy = reader.readValue(Config.class, new com.badlogic.gdx.utils.JsonReader().parse("{\"skinpath\":\"skin\"}"));
+		if (legacy.isRestrictSkinPreviewEffects())
+			throw new AssertionError("Older config without the key must keep previews unrestricted");
+		var writer = new com.badlogic.gdx.utils.Json();
+		writer.setUsePrototypes(false);
+		writer.setOutputType(com.badlogic.gdx.utils.JsonWriter.OutputType.json);
+		for (boolean value : new boolean[]{true, false}) {
+			var config = new Config();
+			config.setRestrictSkinPreviewEffects(value);
+			config.validate();
+			var saved = writer.prettyPrint(config);
+			var loaded = reader.readValue(Config.class, new com.badlogic.gdx.utils.JsonReader().parse(saved));
+			if (!saved.contains("\"restrictSkinPreviewEffects\"") || loaded.isRestrictSkinPreviewEffects() != value)
+				throw new AssertionError("Preview restriction must save and load as " + value);
+		}
+	}
 
 	private static List<Path> scan(Path root) throws Exception {
 		SkinConfigurationView view = new SkinConfigurationView();

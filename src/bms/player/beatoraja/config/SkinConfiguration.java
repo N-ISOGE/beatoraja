@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.logging.Logger;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /**
  * スキンコンフィグ
@@ -360,57 +359,48 @@ public class SkinConfiguration extends MainState {
 					name = file.path.substring(file.path.lastIndexOf('/') + 1, file.path.indexOf('|'));
 				}
 			}
-			final Path dirpath = Paths.get(file.path.substring(0, file.path.lastIndexOf('/')));
-			if (!Files.exists(dirpath)) {
+			List<String> items = new ArrayList<>(SkinCustomization.fileChoices(file));
+			if (items.isEmpty()) {
+				// Keep the saved choice when the folder is missing or unreadable.
 				continue;
 			}
-			try (DirectoryStream<Path> paths = Files.newDirectoryStream(dirpath,
-					"{" + name.toLowerCase(Locale.ROOT) + "," + name.toUpperCase(Locale.ROOT) + "}")) {
-
-				List<String> items = new ArrayList<>();
-				for (Path path : paths) {
-					items.add(path.getFileName().toString());
+			items.add("Random");
+			String selection = null;
+			for(SkinConfig.FilePath f : config.getProperties().getFile()) {
+				if(f.name.equals(file.name)) {
+					selection = f.path;
+					break;
 				}
-				items.add("Random");
-				String selection = null;
-				for(SkinConfig.FilePath f : config.getProperties().getFile()) {
-					if(f.name.equals(file.name)) {
-						selection = f.path;
+			}
+			// Older skins also saved only the suffix after a wildcard prefix.
+			if (selection != null && !items.contains(selection)) {
+				int wildcard = name.lastIndexOf('*');
+				String legacy = wildcard >= 0 && !selection.regionMatches(true, 0, name, 0, wildcard)
+						? name.substring(0, wildcard) + selection : selection;
+				selection = items.contains(legacy) ? legacy : null;
+				if (selection != null) setFilePath(file.name, selection);
+			}
+			if (selection == null && file.def != null) {
+				// デフォルト値のファイル名またはそれに拡張子を付けたものが存在すれば使用する
+				for (String item : items) {
+					if (item.equalsIgnoreCase(file.def)) {
+						selection = item;
+						break;
+					}
+					int point = item.lastIndexOf('.');
+					if (point != -1 && item.substring(0, point).equalsIgnoreCase(file.def)) {
+						selection = item;
 						break;
 					}
 				}
-				// Older skins also saved only the suffix after a wildcard prefix.
-				if (selection != null && !items.contains(selection)) {
-					int wildcard = name.lastIndexOf('*');
-					String legacy = wildcard >= 0 && !selection.regionMatches(true, 0, name, 0, wildcard)
-							? name.substring(0, wildcard) + selection : selection;
-					selection = items.contains(legacy) ? legacy : null;
-					if (selection != null) setFilePath(file.name, selection);
-				}
-				if (selection == null && file.def != null) {
-					// デフォルト値のファイル名またはそれに拡張子を付けたものが存在すれば使用する
-					for (String item : items) {
-						if (item.equalsIgnoreCase(file.def)) {
-							selection = item;
-							break;
-						}
-						int point = item.lastIndexOf('.');
-						if (point != -1 && item.substring(0, point).equalsIgnoreCase(file.def)) {
-							selection = item;
-							break;
-						}
-					}
-					setFilePath(file.name, selection);
-				}
-				if (selection == null) {
-					selection = items.get(0);
-					setFilePath(file.name, selection);
-				}
-				CustomFileItem item = new CustomFileItem(file.name, items, selection);
-				customOptions.add(item);
-			} catch (IOException e) {
-				e.printStackTrace();
+				setFilePath(file.name, selection);
 			}
+			if (selection == null) {
+				selection = items.get(0);
+				setFilePath(file.name, selection);
+			}
+			CustomFileItem item = new CustomFileItem(file.name, items, selection);
+			customOptions.add(item);
 		}
 	}
 
@@ -561,6 +551,7 @@ public class SkinConfiguration extends MainState {
 		previewConfig.validate();
 		Skin preview = null;
 		try {
+			final boolean restrictEffects = main.getConfig().isRestrictSkinPreviewEffects();
 			IntMap<SkinConfig.Offset> offsets = new IntMap<>();
 			for (var custom : selectedSkinHeader.getCustomOffsets()) {
 				for (var saved : previewConfig.getProperties().getOffset()) {
@@ -571,7 +562,7 @@ public class SkinConfiguration extends MainState {
 				// 種別ごとのデモ画面の上で、Timer=0 から動かす
 				final PreviewContext context = new PreviewContext(main, offsets);
 				try {
-					final Skin loaded = context.load(main, type, previewConfig);
+					final Skin loaded = context.load(main, type, previewConfig, restrictEffects);
 					if (loaded != null) {
 						// 同じ種別の読み直し(オプション・オフセットの変更)では、シナリオ・時刻・一時停止を引き継ぐ
 						final PreviewContext previous = previewContext;
@@ -599,10 +590,12 @@ public class SkinConfiguration extends MainState {
 			}
 			legacySandbox = new PreviewSandbox();
 			final Skin loaded = withPreviewOffsets(createPreviewOffsets(offsets),
-					() -> SkinLoader.load(this, type, previewConfig));
-			if (loaded != null) withPreviewOffsets(loaded, () -> loaded.prepare(this));
+					() -> SkinLoader.loadConfigurationPreview(this, type, previewConfig, restrictEffects));
+			// Assign before prepare so the catch block disposes a skin whose prepare fails.
 			preview = loaded;
+			if (loaded != null) withPreviewOffsets(loaded, () -> loaded.prepare(this));
 		} catch (Throwable e) {
+			if (preview != null) preview.dispose();
 			preview = null;
 		}
 		setSelectedSkin(preview);
@@ -714,13 +707,12 @@ public class SkinConfiguration extends MainState {
 	}
 
 	private void loadAllSkins() {
-		loadAllSkins(Paths.get("skin"));
+		loadAllSkins(Paths.get(main.getConfig().getSkinpath()));
 	}
 
 	void loadAllSkins(Path root) {
 		allSkins = new ArrayList<SkinHeader>();
-		List<Path> skinPaths = new ArrayList<>();
-		scanSkins(root, skinPaths);
+		List<Path> skinPaths = SkinCatalog.scanSkinFiles(root);
 		for (Path path : skinPaths) {
 			String pathString = path.toString().toLowerCase(Locale.ROOT);
 			if (pathString.endsWith(".json")) {
@@ -730,8 +722,7 @@ public class SkinConfiguration extends MainState {
 					allSkins.add(header);
 				}
 			} else if (pathString.endsWith(".luaskin")) {
-				LuaSkinLoader loader = LuaSkinLoader.sandboxed(path);
-				SkinHeader header = loader.loadHeader(path);
+				SkinHeader header = LuaSkinLoader.loadSandboxedHeader(path);
 				if (header != null) {
 					allSkins.add(header);
 				}
@@ -766,24 +757,6 @@ public class SkinConfiguration extends MainState {
 					Logger.getGlobal().warning("スキンのヘッダーを読めません: " + path + " : " + e);
 				}
 			}
-		}
-	}
-
-	private void scanSkins(Path path, List<Path> paths) {
-		if (Files.isSymbolicLink(path)) {
-			return;
-		}
-		if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-			try (Stream<Path> sub = Files.list(path)) {
-				sub.forEach((Path t) -> {
-					scanSkins(t, paths);
-				});
-			} catch (IOException e) {
-			}
-		} else if (path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".lr2skin")
-				|| path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".luaskin")
-				|| path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json")) {
-			paths.add(path);
 		}
 	}
 
