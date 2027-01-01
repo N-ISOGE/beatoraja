@@ -54,6 +54,7 @@ public final class SkinPreviewSandboxTest {
 		guardScopesNestAndCount();
 		sideEffectsAreBlocked();
 		luaIoWritesStayInMemory();
+		luaFileAndBrowserApisAreBlocked();
 		luaPreviewOutputIsBounded();
 		restrictedLuaIoUsesTheSameVirtualFiles();
 		luaMainStateWritesAreBlocked();
@@ -174,6 +175,32 @@ public final class SkinPreviewSandboxTest {
 			// 外へのアクセス制限はプレビュー中も同じ
 			PreviewGuard.run(new PreviewSandbox(), () -> lua.exec("assert(io.open('../outside.txt','w')==nil)"));
 			check(!Files.exists(root.getParent().resolve("outside.txt")), "sandbox boundary kept");
+		} finally {
+			delete(root);
+		}
+	}
+
+	/** 通常のプレビューでも main_state.file_* と旧 File facade はディスクを変更せず、ブラウザーも開かない */
+	private static void luaFileAndBrowserApisAreBlocked() throws Exception {
+		final Path root = Files.createTempDirectory("preview-lua-file-api");
+		try {
+			Files.writeString(root.resolve("real.txt"), "real");
+			final SkinLuaAccessor lua = new SkinLuaAccessor(true);
+			lua.setDirectory(root);
+			lua.exportMainStateAccessor(null);
+			final PreviewSandbox sandbox = new PreviewSandbox();
+			PreviewGuard.run(sandbox, () -> lua.exec(
+					"assert(not file_write('real.txt','x')); assert(not file_append('real.txt','x')); assert(not file_clear('real.txt')); "
+					+ "assert(not file_delete('real.txt')); assert(not file_mkdir('made')); "
+					+ "assert(not luajava.newInstance('java.io.File','made'):mkdir()); "
+					+ "assert(file_read_lines('real.txt')[1]=='real'); assert(not open_url('https://example.com'))"));
+			check(Files.readString(root.resolve("real.txt")).equals("real"), "real file untouched");
+			check(!Files.exists(root.resolve("made")), "no directory created on disk");
+			eq(sandbox.blockedCount("lua file write"), 6, "file writes blocked");
+			eq(sandbox.blockedCount("lua open_url"), 1, "browser blocked");
+			lua.exec("assert(file_write('real.txt','played'))");
+			check(Files.readString(root.resolve("real.txt")).equals("played"), "normal play still writes");
+			lua.dispose();
 		} finally {
 			delete(root);
 		}

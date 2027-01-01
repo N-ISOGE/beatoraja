@@ -1,6 +1,5 @@
 package bms.player.beatoraja.skin.lua;
 
-import java.util.function.Supplier;
 import java.io.ByteArrayInputStream;
 import bms.player.beatoraja.skin.SkinLoader;
 import bms.player.beatoraja.skin.SkinPathPolicy;
@@ -41,7 +40,6 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 	private Path skinDirectory;
 	static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
 	private final RestrictedIoLib restrictedIo;
-	private final LegacySkinLuaApi legacyApi;
 
 	// 各機能のエクスポート先を globals にするかどうか
 	private final boolean isGlobal;
@@ -54,24 +52,30 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 	public SkinLuaAccessor(boolean isGlobal) {
 		restrictedIo = new RestrictedIoLib();
 		globals = createStandardGlobals(restrictedIo);
-		globals.finder = new SkinResourceFinder(this::getSkinDirectory);
+		// Same lookup as the standard finder. require leaves its stream open, so Windows could not replace the module file.
+		final ResourceFinder standardFinder = globals.finder;
+		globals.finder = filename -> {
+			try (InputStream stream = standardFinder.findResource(filename)) {
+				return stream != null ? new ByteArrayInputStream(stream.readAllBytes()) : null;
+			} catch (IOException e) {
+				return null;
+			}
+		};
 		this.isGlobal = isGlobal;
 
 		restrictStandardGlobals();
-		legacyApi = new LegacySkinLuaApi();
-		legacyApi.install(globals, this::getSkinDirectory);
+		LegacySkinLuaApi.install(globals, this::getSkinDirectory);
 		initializeModules();
 	}
 
 	public SkinLuaAccessor(boolean isGlobal, Path sandboxRoot) {
 		this.isGlobal = isGlobal;
 		this.restrictedIo = null;
-		this.legacyApi = null;
 		this.sandboxRoot = sandboxRoot != null ? normalizeSandboxRoot(sandboxRoot) : Path.of("").toAbsolutePath().normalize();
 		this.skinDirectory = this.sandboxRoot;
 		globals = createSandboxGlobals(this.sandboxRoot);
 
-		globals.finder = new SkinResourceFinder(() -> this.sandboxRoot);
+		globals.finder = new SkinResourceFinder(this.sandboxRoot);
 		restrictPackageLoaders();
 		initializeModules();
 	}
@@ -267,14 +271,18 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 		}
 
 		private Path resolve(String filename) throws IOException {
-			return SkinPathPolicy.resolve(requireRoot(), filename);
+			return isolated != null ? SkinPathPolicy.resolve(root, filename)
+					: SkinPathPolicy.resolveAllowingJunctions(requireRoot(), filename);
 		}
 
 		private Path requireRoot() throws IOException {
-			if (isolated == null && root != null && Files.isSymbolicLink(root)) {
+			if (root == null) {
+				throw new IOException("Lua skin directory is not specified");
+			}
+			if (Files.isSymbolicLink(root)) {
 				throw new IOException("Lua skin symbolic link access denied: " + root);
 			}
-			return SkinPathPolicy.requireInside(root, root);
+			return root;
 		}
 
 		/** スキンプレビュー用のメモリ上のファイル。path があれば書き込みのたびに仮想ファイルへ反映する */
@@ -973,14 +981,23 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 	}
 
 	public LuaValue execFile(Path path) {
-		Path root = sandboxRoot == null ? skinDirectory : sandboxRoot;
-		try {
-			Path source = SkinPathPolicy.requireInside(root, path);
-			byte[] bytes = SkinPathPolicy.read(source, MAX_FILE_BYTES);
-			return globals.load(new ByteArrayInputStream(bytes), "@" + source, "bt", globals).call();
-		} catch (IOException e) {
-			throw new LuaError("Lua skin script unavailable: " + e.getMessage());
+		if (sandboxRoot != null) {
+			try {
+				Path source = SkinPathPolicy.requireInside(sandboxRoot, path);
+				byte[] bytes = SkinPathPolicy.read(source, MAX_FILE_BYTES);
+				return globals.load(new ByteArrayInputStream(bytes), "@" + source, "bt", globals).call();
+			} catch (IOException e) {
+				throw new LuaError("Lua skin script unavailable: " + e.getMessage());
+			}
 		}
+		// As globals.loadfile, which leaves the file open: Windows would then refuse to replace the skin during the game.
+		final LuaValue chunk;
+		try (InputStream stream = globals.finder.findResource(path.toString())) {
+			chunk = globals.load(stream, "@" + path, "bt", globals);
+		} catch (Exception e) {
+			throw new LuaError("load " + path + ": " + e);
+		}
+		return chunk.call();
 	}
 
 	public void setDirectory(Path path) {
@@ -992,11 +1009,12 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 			} catch (IOException e) {
 				throw new LuaError(e.getMessage());
 			}
+			pkg.set("path", directory + "/?.lua;" + directory + "/?/init.lua");
 		} else {
 			restrictedIo.setRoot(directory);
+			pkg.set("path", pkg.get("path").tojstring() + ";" + directory + "/?.lua");
 		}
 		skinDirectory = directory;
-		pkg.set("path", directory + "/?.lua;" + directory + "/?/init.lua");
 	}
 
 	/**
@@ -1021,7 +1039,6 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 
 	@Override public void dispose() {
 		if (mainStateAccessor != null) mainStateAccessor.dispose();
-		if (legacyApi != null) legacyApi.dispose();
 	}
 
 	private Path getSkinDirectory() {
@@ -1144,16 +1161,16 @@ public class SkinLuaAccessor implements com.badlogic.gdx.utils.Disposable {
 	}
 
 	private static class SkinResourceFinder implements ResourceFinder {
-		private final Supplier<Path> root;
+		private final Path root;
 
-		private SkinResourceFinder(Supplier<Path> root) {
+		private SkinResourceFinder(Path root) {
 			this.root = root;
 		}
 
 		@Override
 		public InputStream findResource(String filename) {
 			try {
-				Path resolved = SkinPathPolicy.resolve(root.get(), filename);
+				Path resolved = SkinPathPolicy.resolve(root, filename);
 				return new ByteArrayInputStream(SkinPathPolicy.read(resolved, MAX_FILE_BYTES));
 			} catch (IOException e) {
 				return null;

@@ -812,9 +812,15 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 		boolean parentSkip = skip;
 		boolean parentIfs = ifs;
 		try {
-			Path root = Path.of(skinpath);
-			boolean allowLinks = bms.player.beatoraja.skin.SkinLoader.previewSkinRoot() == null;
-			Path include = SkinPathPolicy.requireInside(root, getPath(skinpath, name, filemap).toPath(), allowLinks);
+			Path root = Path.of(skinpath).toAbsolutePath().normalize();
+			Path include = getPath(skinpath, name, filemap).toPath().toAbsolutePath().normalize();
+			if (SkinLoader.previewSkinRoot() != null) {
+				SkinPathPolicy.requireInside(root, include);
+			} else if (!include.startsWith(root)) {
+				Logger.getGlobal().warning("LR2 skin include walks outside skin root in normal play: " + include);
+			} else {
+				SkinPathPolicy.requireInside(root, include, true);
+			}
 			if (activeIncludes.size() > MAX_INCLUDE_DEPTH || ++includeCount > MAX_INCLUDES || !activeIncludes.add(include)) return;
 			try (var reader = SkinTextReader.open(include)) {
 				skip = false;

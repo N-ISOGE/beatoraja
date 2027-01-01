@@ -2,6 +2,7 @@ package bms.player.beatoraja.skin.lua;
 
 import java.io.InputStreamReader;
 import java.io.BufferedReader;
+import bms.player.beatoraja.preview.PreviewGuard;
 import bms.player.beatoraja.skin.SkinPathPolicy;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -30,7 +31,7 @@ final class SkinFileLuaApiExporter implements LuaApiExporter {
 	public void export(LuaTable table) {
 		table.set("file_delete", new OneArgFunction() {
 			@Override public LuaValue call(LuaValue path) {
-				if (!allowExternalEffects) return LuaValue.FALSE;
+				if (writeBlocked()) return LuaValue.FALSE;
 				try {
 					Path resolved = pathResolver.resolve(path.checkjstring());
 					return LuaValue.valueOf(Files.isRegularFile(resolved, LinkOption.NOFOLLOW_LINKS)
@@ -47,7 +48,7 @@ final class SkinFileLuaApiExporter implements LuaApiExporter {
 		table.set("file_mkdir", new OneArgFunction() {
 			@Override
 			public LuaValue call(LuaValue path) {
-				if (!allowExternalEffects) return LuaValue.FALSE;
+				if (writeBlocked()) return LuaValue.FALSE;
 				try {
 					Files.createDirectories(pathResolver.resolve(path.tojstring()));
 					return LuaBoolean.TRUE;
@@ -107,10 +108,12 @@ final class SkinFileLuaApiExporter implements LuaApiExporter {
 			try(DirectoryStream<Path> stream = Files.newDirectoryStream(directory)) {
 				for(Path path : stream) {
 					if (++visited > 4096) throw new IOException("Too many skin directory entries");
-					try {
-						SkinPathPolicy.requireInside(directory, path);
-					} catch (IOException e) {
-						continue;
+					if (!allowExternalEffects) {
+						try {
+							SkinPathPolicy.requireInside(directory, path);
+						} catch (IOException e) {
+							continue;
+						}
 					}
 					String normalized = path.toString().replace('\\', '/');
 					if(pattern == null) {
@@ -154,8 +157,13 @@ final class SkinFileLuaApiExporter implements LuaApiExporter {
 		}
 	}
 
+	/** スキンプレビュー中はスキンフォルダのファイルを変更しない */
+	private boolean writeBlocked() {
+		return !allowExternalEffects || PreviewGuard.blocks("lua file write");
+	}
+
 	private boolean write(String path, String text, boolean append) {
-		if (!allowExternalEffects) return false;
+		if (writeBlocked()) return false;
 		try {
 			Path resolved = pathResolver.resolve(path);
 			Path parent = resolved.getParent();

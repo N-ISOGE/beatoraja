@@ -116,6 +116,8 @@
 | IR への送信 | `IsolatedIRConnection` の送信（プレイデータ・コース・レビュー・登録） |
 | Lua の設定変更・イベント | `main_state` の `set_volume_*` / `set_equalizer_*` / `reset_equalizer` / `set_effect_*` / `event_exec` は `false` を返す |
 | Lua の音 | `audio_play` / `audio_loop` / `audio_preload` / `audio_stop` / `audio_dispose` |
+| Lua のファイル変更 | `main_state` の `file_write` / `file_append` / `file_clear` / `file_mkdir` / `file_delete` と、互換 facade の `File:mkdir` は `false` を返す。読み込みは通常と同じ |
+| Lua からのブラウザー起動 | `open_url` は `false` を返す |
 | スキンのイベント | デモ画面の `executeEvent` は何もしない。プレビューにはマウス・キー入力を渡さない |
 
 ### Lua の io（仮想ファイル）

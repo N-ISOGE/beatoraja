@@ -24,7 +24,7 @@ public class MainStateAccessor implements com.badlogic.gdx.utils.Disposable {
 	}
 
 	MainStateAccessor(MainState state, Supplier<Path> skinDirectorySupplier, boolean allowExternalEffects) {
-		SkinLuaPathResolver pathResolver = new SkinLuaPathResolver(skinDirectorySupplier);
+		SkinLuaPathResolver pathResolver = new SkinLuaPathResolver(skinDirectorySupplier, allowExternalEffects);
 		var apis = new java.util.ArrayList<LuaApiExporter>();
 		apis.add(new MainStatePropertyLuaApiExporter(state));
 		apis.add(new SkinFileLuaApiExporter(pathResolver, allowExternalEffects));

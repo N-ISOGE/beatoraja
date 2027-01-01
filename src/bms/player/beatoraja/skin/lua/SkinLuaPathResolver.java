@@ -12,15 +12,22 @@ final class SkinLuaPathResolver {
 
 	private final Supplier<Path> skinDirectorySupplier;
 
+	private final boolean allowJunctions;
+
 	SkinLuaPathResolver(Supplier<Path> skinDirectorySupplier) {
+		this(skinDirectorySupplier, true);
+	}
+
+	SkinLuaPathResolver(Supplier<Path> skinDirectorySupplier, boolean allowJunctions) {
 		this.skinDirectorySupplier = skinDirectorySupplier;
+		this.allowJunctions = allowJunctions;
 	}
 
 	Path resolve(String pathText) {
 		Path root = skinDirectorySupplier.get();
 		if (root != null && Files.isSymbolicLink(root)) throw new LuaError("skin symbolic link access denied");
 		try {
-			return SkinPathPolicy.resolve(root, pathText);
+			return allowJunctions ? SkinPathPolicy.resolveAllowingJunctions(root, pathText) : SkinPathPolicy.resolve(root, pathText);
 		} catch (IOException e) {
 			throw new LuaError(e.getMessage());
 		}

@@ -184,7 +184,7 @@ public final class D4SkinPolicyTest {
         System.out.println("D4SkinPolicyTest passed");
     }
 
-    /** Lua skins load when the skin folder or a parent is a link, but links below the skin folder stay blocked. */
+    /** Lua skins load when the skin folder or a parent is a link. Below it, normal play follows junctions only; restricted loading follows no link. */
     private static void checkLinkedLuaSkin(Path linkDir) throws Exception {
         Path nested = Files.createDirectory(linkDir.resolve("nested"));
         Path outside = Files.createDirectory(linkDir.resolve("outside"));
@@ -193,23 +193,24 @@ public final class D4SkinPolicyTest {
         Path module = Files.writeString(nested.resolve("part.lua"), "return 'Linked'");
         Path nestedSkin = Files.writeString(nested.resolve("main.luaskin"), """
                 local f = assert(io.open('part.lua', 'r')); f:close()
-                local e = io.open('escape/keep.txt', 'r'); assert(e == nil)
-                return {type=0, name=require('part'), w=640, h=480}
+                local e = io.open('escape/keep.txt', 'r'); if e then e:close() end
+                return {type=0, name=require('part') .. (e and ' escaped' or ''), w=640, h=480}
                 """);
         Path directSkin = Files.writeString(linkDir.resolve("direct.luaskin"), "return {type=0, name='Direct', w=640, h=480}");
         boolean escapeCreated = false;
         try {
-            try {
+            boolean junction = java.io.File.separatorChar == '\\';
+            if (junction) {
+                escapeCreated = createJunction(escape, outside);
+            } else {
                 Files.createSymbolicLink(escape, outside);
                 escapeCreated = true;
-            } catch (UnsupportedOperationException | java.io.IOException e) {
-                escapeCreated = createJunction(escape, outside);
             }
             check(escapeCreated);
             for (Path skin : new Path[] { nestedSkin, directSkin }) {
                 String name = skin == nestedSkin ? "Linked" : "Direct";
                 var normal = new LuaSkinLoader().loadHeader(skin);
-                check(normal != null && normal.getName().equals(name));
+                check(normal != null && normal.getName().equals(name + (junction && skin == nestedSkin ? " escaped" : "")));
                 var listed = LuaSkinLoader.loadSandboxedHeader(skin);
                 check(listed != null && listed.getName().equals(name));
             }

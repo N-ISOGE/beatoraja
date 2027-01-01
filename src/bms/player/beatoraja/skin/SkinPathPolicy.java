@@ -52,12 +52,31 @@ public final class SkinPathPolicy {
     }
 
     public static Path resolve(Path root, String text) throws IOException {
+        return requireInside(root, locate(root, text));
+    }
+
+    /**
+     * Lua file access outside a restricted preview: rejects symbolic links below the root but follows junctions.
+     * 制限付きプレビュー以外の Lua 用。ルート配下のシンボリックリンクは拒否し、ジャンクションは許可する。
+     */
+    public static Path resolveAllowingJunctions(Path root, String text) throws IOException {
+        Path candidate = locate(root, text);
+        Path component = root.toAbsolutePath().normalize();
+        if (!candidate.startsWith(component)) throw new IOException("Skin path outside the allowed root");
+        for (Path name : component.relativize(candidate)) {
+            component = component.resolve(name);
+            if (Files.isSymbolicLink(component)) throw new IOException("Skin link access denied");
+        }
+        return candidate;
+    }
+
+    private static Path locate(Path root, String text) throws IOException {
         if (root == null) throw new IOException("Skin directory is not specified");
         try {
             Path base = root.toAbsolutePath().normalize();
             Path path = Path.of(text);
             Path workingRelative = path.toAbsolutePath().normalize();
-            return requireInside(base, workingRelative.startsWith(base) ? workingRelative : base.resolve(path));
+            return workingRelative.startsWith(base) ? workingRelative : base.resolve(path).normalize();
         } catch (InvalidPathException e) {
             throw new IOException("Invalid skin path", e);
         }

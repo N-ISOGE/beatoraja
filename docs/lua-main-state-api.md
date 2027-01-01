@@ -116,17 +116,20 @@ outside that directory.
 | `main_state.file_delete(path)` | boolean | Deletes one existing regular file. Directories, symbolic links, paths through symbolic links, and paths outside the skin directory are rejected. Disabled in Preview sandbox. |
 
 The current directory remains the directory containing the skin entry file, not
-automatically its parent. Facade file operations, `main_state.file_*`, `io` and
-Lua module loading reject symbolic links and junctions below that directory.
-This does not establish a race-free filesystem sandbox against concurrent
-modification by another process.
+automatically its parent. New facade file operations and `main_state.file_*`
+reject symbolic-link components. This does not establish a race-free filesystem
+sandbox against concurrent modification by another process, nor does it change
+the separate legacy `io` / Lua module-loading restrictions.
 
-Lua scripts, `require` and file reads are limited to 8 MiB per file.
-`file_read_lines` returns an empty table and `file_count_lines` returns `0` for a
-larger file or one with more than 131072 lines. `file_list` returns an empty
-string and `0` for a directory with more than 4096 entries, a pattern longer than
-256 characters, or a pattern that needs too much matching work. It leaves out
-links.
+File reads, including `io`, are limited to 8 MiB per file. `file_read_lines`
+returns an empty table and `file_count_lines` returns `0` for a larger file or
+one with more than 131072 lines. `file_list` returns an empty string and `0` for
+a directory with more than 4096 entries, a pattern longer than 256 characters,
+or a pattern that needs too much matching work.
+
+Every skin preview, not only the restricted one, returns `false` from
+`file_write`, `file_append`, `file_clear`, `file_mkdir`, `file_delete` and
+`open_url` without changing anything.
 
 ## HTTP
 
@@ -190,19 +193,13 @@ Cancellation, failure, timeout, or skin disposal does not invoke Lua callbacks.
 Workers manipulate Java data only. Skin disposal cancels jobs and clears results.
 These new APIs are disabled in Preview sandbox.
 
-### Destination Rules
-
-All HTTP paths (synchronous, asynchronous, and legacy URL facades) reject
-non-public DNS results (including loopback, private, link-local and multicast
-addresses), so requests to localhost or a LAN address fail. They bypass
-configured HTTP proxies, follow at most three redirects with each URL validated
-again, reject HTTPS downgrades, and apply the timeout to the whole request.
-Destination validation uses DNS resolution before the JDK connection, not a
-pinned socket address: it is not a complete defense against DNS rebinding.
-
-Synchronous calls do not use the async queue or its 16 MiB budget. A skin can
-hold at most 16 open legacy URL connections. Synchronous and legacy calls share
-the byte limits and have no line-count limit.
+The async transport rejects non-public DNS results (including loopback, private,
+link-local and multicast addresses), disables automatic redirects and bypasses
+configured HTTP proxies. Destination validation uses DNS resolution before the
+JDK connection, not a pinned socket address: it is not a complete defense against
+DNS rebinding. Existing synchronous HTTP and legacy URL facades are unchanged
+and do not inherit the async destination rules, queue limits, or total timeout.
+They do share the byte limits and have no line-count limit.
 
 ### Legacy URL Capacity
 

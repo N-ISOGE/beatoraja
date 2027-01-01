@@ -35,6 +35,10 @@ public final class SkinCompatibilityApiTest {
             accessor.setDirectory(root);
             Files.writeString(root.resolve("localmodule.lua"), "return {name='skin module'}");
             accessor.exec("assert(require('localmodule').name == 'skin module')");
+            Files.writeString(outside.resolve("sharedmodule.lua"), "return {name='shared module'}");
+            String addShared = "package.path = package.path .. ';" + outside.toString().replace('\\', '/') + "/?.lua'; ";
+            accessor.exec(addShared + "assert(require('sharedmodule').name == 'shared module')");
+            new SkinLuaAccessor(false, root).exec(addShared + "assert(not pcall(require, 'sharedmodule'))");
             accessor.exec("local j=require('luajava'); local f=j.newInstance('java.io.File','file.txt'); "
                     + "assert(f:isFile()); assert(not f:isDirectory()); assert(f:getName()=='file.txt'); "
                     + "assert(tostring(f)==f:getPath()); local d=j.new(j.bindClass('java.io.File'),'.'); "

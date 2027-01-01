@@ -1,11 +1,10 @@
 package bms.player.beatoraja.skin.lua;
 
-import bms.player.beatoraja.skin.SkinPathPolicy;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.Set;
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +25,8 @@ import com.badlogic.gdx.controllers.Controller;
 import com.badlogic.gdx.controllers.Controllers;
 import com.badlogic.gdx.utils.Array;
 
+import bms.player.beatoraja.preview.PreviewGuard;
+
 /**
  * luajavaを使用している旧スキン向けのfacadeクラス.
  * 限定的なJavaクラス/メソッドへのアクセスを提供する.
@@ -36,14 +37,14 @@ import com.badlogic.gdx.utils.Array;
  */
 final class LegacySkinLuaApi {
 
-	private final Set<LegacyHttpConnection> active = ConcurrentHashMap.newKeySet();
-	private boolean disposed;
+	private LegacySkinLuaApi() {
+	}
 
 	private static final String CLASS_NAME = "__legacy_class";
 	private static final int HTTP_DEFAULT_TIMEOUT_MS = 1000;
 	private static final int HTTP_MAX_TIMEOUT_MS = 5000;
 
-	void install(Globals globals, Supplier<Path> skinDirectorySupplier) {
+	static void install(Globals globals, Supplier<Path> skinDirectorySupplier) {
 		SkinLuaPathResolver pathResolver = new SkinLuaPathResolver(skinDirectorySupplier);
 		LuaTable luajava = new LuaTable();
 		luajava.set("bindClass", new BindClassFunction());
@@ -98,7 +99,7 @@ final class LegacySkinLuaApi {
 		}
 	}
 
-	private final class NewInstanceFunction extends VarArgFunction {
+	private static final class NewInstanceFunction extends VarArgFunction {
 		private final SkinLuaPathResolver pathResolver;
 
 		private NewInstanceFunction(SkinLuaPathResolver pathResolver) {
@@ -144,6 +145,7 @@ final class LegacySkinLuaApi {
 		facade.set("mkdir", new OneArgFunction() {
 			@Override
 			public LuaValue call(LuaValue ignored) {
+				if (PreviewGuard.blocks("lua file write")) return LuaValue.FALSE;
 				try {
 					Files.createDirectory(pathResolver.resolve(path.toString()));
 					return LuaValue.TRUE;
@@ -158,15 +160,9 @@ final class LegacySkinLuaApi {
 				LuaTable files = new LuaTable();
 				try (DirectoryStream<Path> stream = Files.newDirectoryStream(pathResolver.resolve(path.toString()))) {
 					int index = 1;
-					int visited = 0;
 					for (Path file : stream) {
-						if (++visited > 4096) throw new IOException("Too many skin directory entries");
-						try {
-							SkinPathPolicy.requireInside(path, file);
-						} catch (IOException e) {
-							continue;
-						}
-						files.set(index++, fileFacade(pathResolver, file.toString()));
+						if (index > 4096) throw new IOException("Too many skin directory entries");
+						if (!Files.isSymbolicLink(file)) files.set(index++, fileFacade(pathResolver, file.toString()));
 					}
 				} catch (IOException | RuntimeException e) {
 					return LuaValue.NIL;
@@ -177,7 +173,7 @@ final class LegacySkinLuaApi {
 		return facade;
 	}
 
-	private LuaTable urlFacade(String urlText) {
+	private static LuaTable urlFacade(String urlText) {
 		LegacyHttpConnection connection = new LegacyHttpConnection(urlText);
 		LuaTable facade = new LuaTable();
 		facade.set("openConnection", new OneArgFunction() {
@@ -267,76 +263,67 @@ final class LegacySkinLuaApi {
 		return facade;
 	}
 
-	void dispose() {
-		disposed = true;
-		for (LegacyHttpConnection connection : active) connection.close();
-	}
-
-	private final class LegacyHttpConnection {
+	private static final class LegacyHttpConnection {
 		private final String urlText;
+		private String method = "GET";
 		private int timeout = HTTP_DEFAULT_TIMEOUT_MS;
 		private int maxBytes = SkinHttpBody.DEFAULT_MAX_BYTES;
-		private int status;
-		private SkinAsyncHttp.OpenResponse response;
-		private ScheduledFuture<?> expiry;
+		private HttpURLConnection connection;
 
 		private LegacyHttpConnection(String urlText) {
 			this.urlText = urlText;
 		}
 
 		private void setRequestMethod(String method) {
-			if (!"GET".equals(method)) throw new LuaError("Legacy Lua skin HTTP method denied");
+			if (!"GET".equals(method)) {
+				throw new LuaError("Legacy Lua skin HTTP method denied: " + method);
+			}
+			this.method = method;
 		}
 
 		private void setTimeout(int timeout) {
 			this.timeout = Math.max(1, Math.min(timeout, HTTP_MAX_TIMEOUT_MS));
 		}
 
-		private synchronized void connect() {
-			if (status != 0) return;
-			if (disposed || active.size() >= SkinAsyncHttp.MAX_REQUESTS) {
-				throw new LuaError("Legacy Lua skin HTTP connection unavailable");
+		private void connect() {
+			if (connection != null) {
+				return;
 			}
 			try {
-				response = SkinAsyncHttp.openResponse(urlText, timeout);
-				status = response.status();
-				active.add(this);
-				expiry = SkinAsyncHttp.closeOnDeadline(response, this::close);
+				URI uri = URI.create(urlText);
+				String scheme = uri.getScheme();
+				if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+					throw new IOException("unsupported scheme: " + scheme);
+				}
+				URL url = uri.toURL();
+				connection = (HttpURLConnection) url.openConnection();
+				connection.setRequestMethod(method);
+				connection.setConnectTimeout(timeout);
+				connection.setReadTimeout(timeout);
+				connection.connect();
 			} catch (IOException | RuntimeException e) {
-				close();
 				throw new LuaError("Legacy Lua skin HTTP connection failed: " + e.getMessage());
 			}
 		}
 
 		private int getResponseCode() {
 			connect();
-			return status;
+			try {
+				return connection.getResponseCode();
+			} catch (IOException e) {
+				throw new LuaError("Legacy Lua skin HTTP response failed: " + e.getMessage());
+			}
 		}
 
 		private byte[] readBody() {
 			connect();
 			try {
-				SkinAsyncHttp.OpenResponse opened;
-				synchronized (this) { opened = response; }
-				if (opened == null) throw new IOException("HTTP response closed");
-				return opened.readBody(maxBytes);
+				return SkinHttpBody.read(connection, maxBytes);
 			} catch (IOException e) {
 				throw new LuaError("Legacy Lua skin HTTP read failed: " + e.getMessage());
 			} finally {
-				close();
+				connection.disconnect();
 			}
-		}
-
-		private void close() {
-			SkinAsyncHttp.OpenResponse opened;
-			synchronized (this) {
-				opened = response;
-				response = null;
-				if (expiry != null) expiry.cancel(false);
-				expiry = null;
-				active.remove(this);
-			}
-			if (opened != null) opened.close();
 		}
 	}
 
