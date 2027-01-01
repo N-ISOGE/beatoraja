@@ -18,6 +18,7 @@
             <Button fx:id="checkDownload" text="%TOOL_CHECK" onAction="#testDownload"/>
         </HBox>
         <Label fx:id="downloadStatus" wrapText="true"/>
+        <CheckBox fx:id="downloadMessages" text="%DOWNLOAD_MESSAGES"/>
         <Separator/>
         <Label text="%TOOL_PREVIEW" style="-fx-font-weight: bold;"/>
         <HBox alignment="CENTER_LEFT" spacing="8">

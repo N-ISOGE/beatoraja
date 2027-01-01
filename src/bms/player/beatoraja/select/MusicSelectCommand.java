@@ -10,7 +10,6 @@ import java.util.stream.Collectors;
 import bms.player.beatoraja.download.SongDownloadService;
 import bms.player.beatoraja.select.bar.*;
 import bms.player.beatoraja.song.SongData;
-import bms.player.beatoraja.skin.property.EventFactory.EventType;
 
 import bms.player.beatoraja.external.DesktopActions;
 
@@ -123,11 +122,7 @@ public enum MusicSelectCommand {
 			if (download.isActive(song)) {
 				download.cancel(song);
 			} else if (download.isFailed(song)) {
-				if (SongDownloadService.hasDownloadSite(download, song)) {
-					selector.executeEvent(EventType.open_download_site);
-				} else {
-					selector.main.getMessageRenderer().addMessage(SongDownloadService.NO_DOWNLOAD_SITE, 5000, Color.YELLOW, 1);
-				}
+				selector.main.openDownloadSite(song);
 			}
 		}
 	}),

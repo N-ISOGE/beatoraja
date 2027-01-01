@@ -57,6 +57,16 @@ public enum MusicSelectKeyProperty {
 		this.assign = assign;
 	}
 
+    /** 操作を割り当てた鍵盤の番号（1始まり、14鍵では1P側）。なければ 0 */
+    public int getKeyNumber(MusicSelectKey code) {
+        for (int i = 0; i < assign.length; i++) {
+            if (java.util.Arrays.asList(assign[i]).contains(code)) {
+                return i + 1;
+            }
+        }
+        return 0;
+    }
+
     public int getAnalogChange(BMSPlayerInputProcessor input, MusicSelectKey code) {
         int dTicks = 0;
         for (int i = 0; i < assign.length; i++) {

@@ -45,6 +45,14 @@ public final class ToolSettingsTest {
             config = roundTrip(root,load(root,"{\"bmsBrewerEnabled\":true,\"downloader\":\"demo\"}"));
             assert config.getPreviewMode()==PreviewSetting.ON && config.isBmsBrewerEnabled();
             assert config.getDownloader().equals("demo") && ToolSettings.download(root,config).isEmpty();
+            assert config.isDownloadMessages();
+            config.setDownloadMessages(false);
+            config = roundTrip(root,config);
+            assert !config.isDownloadMessages();
+            int[] cancelKeys = {6,8,6};
+            for (var keys : bms.player.beatoraja.select.MusicSelectKeyProperty.values)
+                assert keys.getKeyNumber(bms.player.beatoraja.select.MusicSelectKeyProperty.MusicSelectKey.NEXT_REPLAY)
+                        ==cancelKeys[keys.ordinal()];
             config.selectPreview("",PreviewSetting.ON);
             config.setBrewerOptions(15,256,"standard",false);
             config = roundTrip(root,config);

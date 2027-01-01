@@ -5,6 +5,7 @@ import bms.player.beatoraja.audio.EqualizerControl;
 import bms.player.beatoraja.*;
 import bms.player.beatoraja.config.KeyConfiguration;
 import bms.player.beatoraja.config.SkinConfiguration;
+import bms.player.beatoraja.download.DownloadText;
 import bms.player.beatoraja.download.SongDownloadService;
 import bms.player.beatoraja.external.DesktopActions;
 import bms.player.beatoraja.MainState.MainStateType;
@@ -720,7 +721,7 @@ public class EventFactory {
 						String result = SongDownloadService.openDownloadSite(selector.main.getSongDownloadService(), song,
 								DesktopActions::openUri);
 						if (result.equals(SongDownloadService.DOWNLOAD_SITE_NOT_OPENED)) {
-							selector.main.getMessageRenderer().addMessage(result, 5000, Color.YELLOW, 1);
+							selector.main.showDownloadMessage(DownloadText.get(result), 5000, Color.YELLOW);
 						}
 					}
 				}				

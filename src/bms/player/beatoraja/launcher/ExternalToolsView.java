@@ -21,7 +21,7 @@ import java.util.concurrent.CompletableFuture;
 public final class ExternalToolsView {
     @FXML private ComboBox<String> downloader, generator, quality;
     @FXML private ComboBox<PreviewSetting> policy;
-    @FXML private CheckBox upgrade;
+    @FXML private CheckBox upgrade, downloadMessages;
     @FXML private Spinner<Integer> seconds, cache;
     @FXML private Button clearPreview, openDownloader, openPreview, checkDownload, checkPreview;
     @FXML private Label downloadStatus, previewStatus, report;
@@ -49,6 +49,7 @@ public final class ExternalToolsView {
     void update(Config config, Path root) {
         this.root = root;
         this.config = config;
+        downloadMessages.setSelected(config.isDownloadMessages());
         policy.setValue(config.getPreviewMode());
         quality.setValue(config.getBrewerQuality());
         upgrade.setSelected(config.isBrewerUpgrade());
@@ -61,6 +62,7 @@ public final class ExternalToolsView {
         String id = downloader.getValue();
         if (id==null) return;
         config.setDownloader(id);
+        config.setDownloadMessages(downloadMessages.isSelected());
         config.selectPreview(generator.getValue(),policy.getValue());
         config.setBrewerOptions(seconds.getValue(),cache.getValue(),quality.getValue(),upgrade.isSelected());
     }

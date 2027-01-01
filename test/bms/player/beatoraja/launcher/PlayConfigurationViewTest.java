@@ -288,7 +288,13 @@ public final class PlayConfigurationViewTest {
                 """.formatted(os,os));
             view.rescan();
             downloader.setValue("demo");
+            var messages = (javafx.scene.control.CheckBox) fields.get("downloadMessages");
+            if (!messages.isSelected())
+                throw new AssertionError("Download messages: "+locale);
+            messages.setSelected(false);
             view.commit(config);
+            if (config.isDownloadMessages())
+                throw new AssertionError("Download messages are not saved");
             view.rescan();
             if (open.isDisable() || !"demo".equals(config.getDownloader()))
                 throw new AssertionError("Selected downloader");

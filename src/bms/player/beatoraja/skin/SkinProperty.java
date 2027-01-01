@@ -273,6 +273,10 @@ public class SkinProperty {
 	public static final int STRING_IR_USER_NAME = 1021;
 	public static final int STRING_SONG_HASH_MD5 = 1030;
 	public static final int STRING_SONG_HASH_SHA256 = 1031;
+	/** Progress of the selected (or the running) song download; empty when nothing is requested. */
+	public static final int STRING_DOWNLOAD_STATUS = 1032;
+	/** Latest song download notice, for as long as it would be shown on the screen. */
+	public static final int STRING_DOWNLOAD_MESSAGE = 1033;
 	public static final int STRING_PRACTICE_ITEM1 = 1040;
 	public static final int STRING_PRACTICE_ITEM16 = 1055;
 	public static final int STRING_PRACTICE_ITEM_LABEL1 = 1060;

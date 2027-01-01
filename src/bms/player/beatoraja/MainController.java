@@ -39,6 +39,8 @@ import bms.player.beatoraja.play.SkinAdjustmentOverlay;
 import bms.player.beatoraja.play.TargetProperty;
 import bms.player.beatoraja.result.CourseResult;
 import bms.player.beatoraja.result.MusicResult;
+import bms.player.beatoraja.select.MusicSelectKeyProperty;
+import bms.player.beatoraja.select.MusicSelectKeyProperty.MusicSelectKey;
 import bms.player.beatoraja.select.MusicSelector;
 import bms.player.beatoraja.select.PreviewMusicProcessor;
 import bms.player.beatoraja.select.bar.TableBar;
@@ -52,6 +54,7 @@ import bms.player.beatoraja.skin.property.StringPropertyFactory;
 import bms.player.beatoraja.song.*;
 import bms.player.beatoraja.stream.StreamController;
 import bms.player.beatoraja.download.DownloadRequest;
+import bms.player.beatoraja.download.DownloadText;
 import bms.player.beatoraja.download.DownloaderException;
 import bms.player.beatoraja.download.DownloaderManifest;
 import bms.player.beatoraja.download.SongDownloadService;
@@ -151,6 +154,9 @@ public final class MainController {
 	private MessageRenderer.Message downloadMessage;
 	private String downloadMessageText;
 	private long downloadMessageTime;
+	/** スキンへ渡す直近の知らせと、その期限 */
+	private String downloadNotice = "";
+	private long downloadNoticeUntil;
 	
 	private StreamController streamController;
 
@@ -555,8 +561,7 @@ public final class MainController {
 				download.start();
 			} else {
 				Logger.getGlobal().warning("ダウンローダーが利用できません: " + config.getDownloader());
-				messageRenderer.addMessage(SongDownloadService.unavailableMessage(config.getDownloader(), null, null),
-						8000, Color.RED, 1);
+				showDownloadMessage(SongDownloadService.unavailableMessage(config.getDownloader(), null, null), 8000, Color.RED);
 			}
 		}
 
@@ -961,6 +966,41 @@ public final class MainController {
 		return download;
 	}
 
+	/** ダウンロードの知らせをログとスキンへ出し、設定で有効なら選曲画面にも表示する */
+	public void showDownloadMessage(String text, int time, Color color) {
+		Logger.getGlobal().info("ダウンロードの知らせ: " + text);
+		downloadNotice = text;
+		downloadNoticeUntil = System.currentTimeMillis() + time;
+		drawDownloadMessage(text, time, color);
+	}
+
+	/** フォントを作るので、選曲画面以外では新しく出さない */
+	private void drawDownloadMessage(String text, int time, Color color) {
+		if (config.isDownloadMessages() && current == selector) {
+			messageRenderer.addMessage(text, time, color, 1);
+		}
+	}
+
+	/** 直近のダウンロードの知らせ。表示する時間を過ぎたら空 */
+	public String getDownloadNotice() {
+		return System.currentTimeMillis() < downloadNoticeUntil ? downloadNotice : "";
+	}
+
+	/** 楽曲の配布サイトを開き、結果を知らせる */
+	public void openDownloadSite(SongData song) {
+		showDownloadMessage(DownloadText.get(SongDownloadService.openDownloadSite(download, song, DesktopActions::openUri)),
+				5000, Color.YELLOW);
+	}
+
+	private String cancelHint() {
+		return DownloadText.get("DOWNLOAD_HINT_CANCEL", downloadKeyNumber());
+	}
+
+	/** 取り消しと、失敗後に配布サイトを開く操作に使う鍵盤の番号 */
+	private int downloadKeyNumber() {
+		return MusicSelectKeyProperty.values[player.getMusicselectinput()].getKeyNumber(MusicSelectKey.NEXT_REPLAY);
+	}
+
 	/**
 	 * 楽曲のダウンロードを要求する。ダウンローダーを使えなければ理由を表示し、配布サイトを開く。
 	 *
@@ -977,11 +1017,11 @@ public final class MainController {
 		}
 		return switch (download.submit(request)) {
 		case QUEUED -> {
-			messageRenderer.addMessage("download requested: " + request.displayName(), 3000, Color.LIME, 1);
+			showDownloadMessage(DownloadText.get("DOWNLOAD_REQUESTED", request.displayName()), 3000, Color.LIME);
 			yield true;
 		}
 		case ALREADY_QUEUED -> {
-			messageRenderer.addMessage("download already requested: " + request.displayName(), 3000, Color.LIME, 1);
+			showDownloadMessage(DownloadText.get("DOWNLOAD_ALREADY_REQUESTED", request.displayName()), 3000, Color.LIME);
 			yield true;
 		}
 		case UNAVAILABLE -> notifyDownloadUnavailable(song);
@@ -991,23 +1031,25 @@ public final class MainController {
 	/** コースの不足している楽曲をまとめて要求する。ダウンローダーを使えなければ理由だけを表示し、配布サイトは開かない */
 	public void requestCourseDownload(List<SongData> missing, String tableUrl) {
 		if (download == null || !download.isAvailable()) {
-			messageRenderer.addMessage(SongDownloadService.unavailableMessage(config.getDownloader(), download, null),
-					5000, Color.YELLOW, 1);
-			messageRenderer.addMessage("Some songs of this course are missing.", 5000, Color.YELLOW, 1);
+			showDownloadMessage(SongDownloadService.unavailableMessage(config.getDownloader(), download, null), 5000, Color.YELLOW);
+			drawDownloadMessage(DownloadText.get("DOWNLOAD_COURSE_MISSING"), 5000, Color.YELLOW);
 			return;
 		}
 		SongDownloadService.BatchResult result = download.submitAll(missing, tableUrl);
-		messageRenderer.addMessage("course: " + result.requested() + " requested, " + result.active()
-				+ " already" + (result.rejected() > 0 ? ", " + result.rejected() + " not available" : "")
-				+ (result.requested() + result.active() > 0 ? " [next replay key: cancel]" : ""), 5000, Color.LIME, 1);
+		// 曲リストに重ならないよう、操作の案内は別の行に出す
+		if (result.requested() + result.active() > 0) {
+			drawDownloadMessage(cancelHint(), 5000, Color.LIME);
+		}
+		showDownloadMessage(DownloadText.get("DOWNLOAD_COURSE", result.requested(), result.active(), result.rejected()),
+				5000, Color.LIME);
 	}
 
 	/** 配布サイトがあれば開き、ダウンロードできない理由とその結果を表示する */
 	private boolean notifyDownloadUnavailable(SongData song) {
 		String reason = SongDownloadService.unavailableMessage(config.getDownloader(), download, song);
 		// 新しい文言ほど上に出るため、理由を後から追加する
-		messageRenderer.addMessage(SongDownloadService.openDownloadSite(download, song, DesktopActions::openUri), 5000, Color.YELLOW, 1);
-		messageRenderer.addMessage(reason, 5000, Color.YELLOW, 1);
+		openDownloadSite(song);
+		showDownloadMessage(reason, 5000, Color.YELLOW);
 		return false;
 	}
 
@@ -1022,30 +1064,31 @@ public final class MainController {
 						downloadedFolders.add(folder);
 					}
 				}
-				messageRenderer.addMessage("download completed: " + completed.request().displayName(), 5000, Color.LIME, 1);
+				showDownloadMessage(DownloadText.get("DOWNLOAD_COMPLETED", completed.request().displayName()), 5000, Color.LIME);
 			} else if (event instanceof SongDownloadService.LibraryAdded added) {
 				for (String folder : added.folders()) {
 					if (!downloadedFolders.contains(folder)) {
 						downloadedFolders.add(folder);
 					}
 				}
-				messageRenderer.addMessage("songs added by downloader: " + added.folders().size() + " folder(s)", 5000, Color.LIME, 1);
+				showDownloadMessage(DownloadText.get("DOWNLOAD_ADDED", added.folders().size()), 5000, Color.LIME);
 			} else if (event instanceof SongDownloadService.Failed failed
 					&& failed.error().code == DownloaderException.CANCELLED) {
-				messageRenderer.addMessage("download cancelled: " + failed.request().displayName(), 3000, Color.YELLOW, 1);
+				showDownloadMessage(DownloadText.get("DOWNLOAD_CANCELLED", failed.request().displayName()), 3000, Color.YELLOW);
 			} else if (event instanceof SongDownloadService.Failed failed) {
-				messageRenderer.addMessage("download failed: " + failed.request().displayName() + " : "
-						+ failed.error().getMessage(), 8000, Color.RED, 1);
+				showDownloadMessage(DownloadText.get("DOWNLOAD_FAILED", failed.request().displayName(),
+						download.errorText(failed.error())), 8000, Color.RED);
 				retryable |= failed.error().code != DownloaderException.HOST_UNAVAILABLE;
 			} else if (event instanceof SongDownloadService.Notice notice) {
-				messageRenderer.addMessage(notice.message(), 8000, notice.error() ? Color.RED : Color.LIME, 1);
+				showDownloadMessage(notice.message(), 8000, notice.error() ? Color.RED : Color.LIME);
 			}
 		}
 		if (retryable) {
-			messageRenderer.addMessage("decide key: retry / next replay key: site, if known", 8000, Color.YELLOW, 1);
+			drawDownloadMessage(DownloadText.get("DOWNLOAD_HINT_RETRY_SITE", downloadKeyNumber()), 8000, Color.YELLOW);
 		}
 		// メッセージのフォントは作成時の文字だけを持つため、文言が変わったら作り直す（1秒に1回まで）
-		String status = download.getStatusText(current == selector ? resource.getSongdata() : null);
+		String status = config.isDownloadMessages() && current == selector
+				? download.getStatusText(resource.getSongdata(), cancelHint()) : null;
 		long now = System.currentTimeMillis();
 		if (status == null) {
 			if (downloadMessage != null) {

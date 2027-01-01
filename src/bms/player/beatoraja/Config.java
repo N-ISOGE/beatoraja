@@ -332,6 +332,8 @@ public class Config implements Validatable {
 	private boolean enableIpfs = true;
 	/** 有効にする外部楽曲ダウンローダーの id（tools/）。空なら無効 */
 	private String downloader = "";
+	/** ダウンロードのメッセージを選曲画面に表示するか。ログとスキンには常に出す */
+	private boolean downloadMessages = true;
 
 	private int irSendCount = 5;
 
@@ -717,6 +719,14 @@ public class Config implements Validatable {
 
 	public void setDownloader(String downloader) {
 		this.downloader = ToolRegistry.validId(downloader) ? downloader : "";
+	}
+
+	public boolean isDownloadMessages() {
+		return downloadMessages;
+	}
+
+	public void setDownloadMessages(boolean downloadMessages) {
+		this.downloadMessages = downloadMessages;
 	}
 
 	public String getSongpath() {
