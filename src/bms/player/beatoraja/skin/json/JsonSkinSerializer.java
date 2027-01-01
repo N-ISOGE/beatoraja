@@ -240,7 +240,10 @@ public class JsonSkinSerializer {
 		try {
 			String name = value.get("include").asString();
 			Path reference = Path.of(name);
-			if (reference.isAbsolute()) return null;
+			if (reference.isAbsolute()) {
+				java.util.logging.Logger.getGlobal().warning("Skipping absolute JSON skin include: " + name);
+				return null;
+			}
 			Path directory = parent.getParent() == null ? Path.of(".") : parent.getParent();
 			Path relative = directory.resolve(reference);
 			Path childPath = pathGetter.apply(relative.toString().replace('\\', '/')).toPath();

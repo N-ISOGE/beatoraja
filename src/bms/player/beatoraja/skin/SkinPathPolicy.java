@@ -16,7 +16,12 @@ public final class SkinPathPolicy {
     public static boolean isSymlinkOrJunction(Path path) throws IOException {
         Path normalized = path.toAbsolutePath().normalize();
         return Files.isSymbolicLink(normalized)
-                || (Files.exists(normalized, LinkOption.NOFOLLOW_LINKS) && !normalized.equals(normalized.toRealPath()));
+                || (Files.exists(normalized, LinkOption.NOFOLLOW_LINKS) && redirects(normalized, normalized.toRealPath()));
+    }
+
+    /** macOS では大文字小文字だけが違うパスも同じファイルを指すので、リンクとみなさない */
+    private static boolean redirects(Path path, Path real) {
+        return !path.toString().equalsIgnoreCase(real.toString());
     }
 
     public static Path requireInside(Path root, Path path) throws IOException {
@@ -41,7 +46,7 @@ public final class SkinPathPolicy {
             component = component.resolve(name);
             if (Files.isSymbolicLink(component)
                     || (Files.exists(component, LinkOption.NOFOLLOW_LINKS)
-                        && !realBase.resolve(base.relativize(component)).equals(component.toRealPath()))) {
+                        && redirects(realBase.resolve(base.relativize(component)), component.toRealPath()))) {
                 if (!allowLinks) {
                     throw new IOException("Skin link access denied");
                 }

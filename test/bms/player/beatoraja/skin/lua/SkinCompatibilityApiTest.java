@@ -48,6 +48,13 @@ public final class SkinCompatibilityApiTest {
             new SkinFileLuaApiExporter(new SkinLuaPathResolver(() -> root)).export(files);
             check(!files.get("file_delete").call(LuaValue.valueOf("directory")).toboolean(), "Must not delete directories");
             check(!files.get("file_delete").call(LuaValue.valueOf(outside.resolve("keep.txt").toString())).toboolean(), "Must reject outside files");
+            Files.writeString(root.resolve("many-lines.txt"), "x\n".repeat(140_000));
+            check(files.get("file_count_lines").call(LuaValue.valueOf("many-lines.txt")).toint() == 140_000,
+                    "Count every line of a large file");
+            Path many = Files.createDirectory(root.resolve("many"));
+            for (int i = 0; i < 1500; i++) Files.createFile(many.resolve("image-with-a-long-name-" + i + ".png"));
+            check(files.get("file_list").invoke(LuaValue.valueOf("many"), LuaValue.valueOf("[^/]*%.png$")).arg(2).toint() == 1500,
+                    "An ordinary pattern must list a large folder");
             boolean linksSupported = true;
             try {
                 Files.createSymbolicLink(root.resolve("link"), outside);

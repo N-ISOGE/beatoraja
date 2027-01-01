@@ -104,7 +104,6 @@ final class SkinFileLuaApiExporter implements LuaApiExporter {
 			StringBuilder paths = new StringBuilder();
 			int count = 0;
 			int visited = 0;
-			var budget = new MatchBudget();
 			try(DirectoryStream<Path> stream = Files.newDirectoryStream(directory)) {
 				for(Path path : stream) {
 					if (++visited > 4096) throw new IOException("Too many skin directory entries");
@@ -120,7 +119,7 @@ final class SkinFileLuaApiExporter implements LuaApiExporter {
 						paths.append(normalized).append('\n');
 						count++;
 					} else {
-						Matcher matcher = pattern.matcher(budget.limit(normalized));
+						Matcher matcher = pattern.matcher(new MatchBudget().limit(normalized));
 						if(matcher.find()) {
 							paths.append(matcher.group()).append('\n');
 							count++;
@@ -184,15 +183,14 @@ final class SkinFileLuaApiExporter implements LuaApiExporter {
 	private int countLines(String path) {
 		try (BufferedReader reader = openLines(path)) {
 			int count = 0;
-			while (reader.readLine() != null) {
-				if (++count > MAX_LINES) return 0;
-			}
+			while (reader.readLine() != null) count++;
 			return count;
 		} catch (IOException | RuntimeException e) {
 			return 0;
 		}
 	}
 
+	/** 1 エントリごとの照合量の上限。フォルダ全体で共有すると、普通のパターンでもファイル数が多いだけで失敗する */
 	private static final class MatchBudget {
 		private int remaining = 1_000_000;
 

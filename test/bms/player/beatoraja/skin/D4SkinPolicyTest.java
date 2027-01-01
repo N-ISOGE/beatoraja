@@ -27,6 +27,10 @@ public final class D4SkinPolicyTest {
         try {
             Files.createFile(image);
             Files.createFile(unrelated);
+            Path otherCase = root.resolve("ICON.PNG");
+            if (Files.exists(otherCase)) {
+                SkinPathPolicy.requireInside(root, otherCase); // Windows and macOS: a case difference is not a link.
+            }
             String glob = root.toString().replace('\\', '/') + "/bg-*.png";
             check(SkinLoader.getPath(glob, new com.badlogic.gdx.utils.ObjectMap<>()).toPath().equals(image));
             Files.writeString(entry, """

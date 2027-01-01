@@ -122,10 +122,11 @@ sandbox against concurrent modification by another process, nor does it change
 the separate legacy `io` / Lua module-loading restrictions.
 
 File reads, including `io`, are limited to 8 MiB per file. `file_read_lines`
-returns an empty table and `file_count_lines` returns `0` for a larger file or
-one with more than 131072 lines. `file_list` returns an empty string and `0` for
-a directory with more than 4096 entries, a pattern longer than 256 characters,
-or a pattern that needs too much matching work.
+returns an empty table and `file_count_lines` returns `0` for a larger file.
+`file_read_lines` also returns an empty table for more than 131072 lines.
+`file_list` returns an empty string and `0` for a directory with more than 4096
+entries, a pattern longer than 256 characters, or a pattern that needs too much
+matching work on a single entry.
 
 Every skin preview, not only the restricted one, returns `false` from
 `file_write`, `file_append`, `file_clear`, `file_mkdir`, `file_delete` and
