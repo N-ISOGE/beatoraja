@@ -332,6 +332,12 @@ public class Config implements Validatable {
 	private boolean enableIpfs = true;
 	/** 有効にする外部楽曲ダウンローダーの id（tools/）。空なら無効 */
 	private String downloader = "";
+	/** ダウンロードのメッセージを選曲画面に表示するか。ログとスキンには常に出す */
+	private boolean downloadMessages = true;
+	/** 未所持曲の配布サイトを開く選曲画面の鍵盤（{@link #DOWNLOAD_SITE_KEYS}）。空なら割り当てない */
+	private String downloadSiteKey = "REPLAY";
+	/** {@link #getDownloadSiteKey} の候補。未所持曲では、決定以外はどれも決定と同じ働きをする鍵盤 */
+	public static final java.util.List<String> DOWNLOAD_SITE_KEYS = java.util.List.of("", "REPLAY", "AUTO", "PRACTICE");
 
 	private int irSendCount = 5;
 
@@ -719,6 +725,22 @@ public class Config implements Validatable {
 		this.downloader = ToolRegistry.validId(downloader) ? downloader : "";
 	}
 
+	public boolean isDownloadMessages() {
+		return downloadMessages;
+	}
+
+	public void setDownloadMessages(boolean downloadMessages) {
+		this.downloadMessages = downloadMessages;
+	}
+
+	public String getDownloadSiteKey() {
+		return downloadSiteKey;
+	}
+
+	public void setDownloadSiteKey(String key) {
+		downloadSiteKey = key != null && DOWNLOAD_SITE_KEYS.contains(key) ? key : "REPLAY";
+	}
+
 	public String getSongpath() {
 		return songpath;
 	}
@@ -830,6 +852,7 @@ public class Config implements Validatable {
 		bga = MathUtils.clamp(bga, 0, 2);
 		bgaExpand = MathUtils.clamp(bgaExpand, 0, 2);
 		setDownloader(downloader);
+		setDownloadSiteKey(downloadSiteKey);
 		selectPreview(previewProvider, getPreviewMode());
 		setBrewerOptions(brewerSeconds, brewerCacheMiB, brewerQuality, brewerUpgrade);
 

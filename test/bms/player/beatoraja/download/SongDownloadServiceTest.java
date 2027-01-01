@@ -25,6 +25,8 @@ public final class SongDownloadServiceTest {
 	private static int counter;
 
 	public static void main(String[] args) throws Exception {
+		translations();
+		java.util.Locale.setDefault(java.util.Locale.ENGLISH);
 		temp = Files.createTempDirectory("beatoraja-downloader-");
 		try {
 			bmsRoot = Files.createDirectories(temp.resolve("bms"));
@@ -44,6 +46,27 @@ public final class SongDownloadServiceTest {
 			}
 		}
 		System.out.println("SongDownloadServiceTest passed");
+	}
+
+	/** 日本語の行は英語と同じキーと差し込みを持ち、行のない言語では英語になる */
+	private static void translations() {
+		var ja = java.util.ResourceBundle.getBundle("resources.UIResources", java.util.Locale.JAPAN);
+		var en = java.util.ResourceBundle.getBundle("resources.UIResources", java.util.Locale.ROOT);
+		int count = 0;
+		for (String key : java.util.Collections.list(en.getKeys())) {
+			if (!key.startsWith("DOWNLOAD_")) continue;
+			count++;
+			String text = ja.getString(key);
+			check(!text.equals(en.getString(key)), "translated: " + key);
+			for (String argument : List.of("{0}", "{1}", "{2}"))
+				check(text.contains(argument) == en.getString(key).contains(argument), "arguments of " + key);
+			new java.text.MessageFormat(text);
+		}
+		check(count > 30, "download rows: " + count);
+		java.util.Locale.setDefault(java.util.Locale.JAPAN);
+		check(DownloadText.get("DOWNLOAD_WAITING", "{0}'s").equals("順番待ち: {0}'s"), "titles are not parsed as a format");
+		java.util.Locale.setDefault(java.util.Locale.FRANCE);
+		check(DownloadText.get("DOWNLOAD_SITE_OPENED").equals("Opening the download site."), "languages without rows use English");
 	}
 
 	private static void manifestValidation() throws Exception {
@@ -156,12 +179,17 @@ public final class SongDownloadServiceTest {
 			var result = service.submitAll(List.of(first, second, second, new SongData()), null);
 			check(result.equals(new SongDownloadService.BatchResult(1, 1, 1)),
 					"only missing charts are requested, once each: " + result);
-			check(service.getStatusText(null).equals("waiting: first (+1)"), service.getStatusText(null));
-			check(service.getStatusText(second).startsWith("waiting: second (+1)"), service.getStatusText(second));
+			check(service.getStatusText(null, "[cancel]").equals("Waiting: first (+1)"), service.getStatusText(null, "[cancel]"));
+			check(service.getStatusText(second, null).equals("Waiting: second (+1)"), service.getStatusText(second, null));
+			check(service.getStatus(first) == SongDownloadService.ChartStatus.WAITING
+					&& service.getStatus(new SongData()) == SongDownloadService.ChartStatus.IDLE
+					&& service.getStatus(null) == SongDownloadService.ChartStatus.IDLE
+					&& service.getRequestCount() == 2 && service.getProgress(first) == -1, "state of waiting requests");
 			SongData longTitle = song("長".repeat(18) + "い");
 			service.submit(DownloadRequest.of(longTitle, null));
-			check(service.getStatusText(longTitle).equals("waiting: " + "長".repeat(18) + "... (+2) [next replay key: cancel]"),
-					"a long title does not push the hint away: " + service.getStatusText(longTitle));
+			String status = service.getStatusText(longTitle, "[key 6: cancel]");
+			check(status.equals("Waiting: " + "長".repeat(18) + "... (+2) [key 6: cancel]"),
+					"a long title does not push the hint away: " + status);
 			service.cancel(null);
 			service.cancel(first);
 			check(!service.isActive(first) && service.isActive(second), "a waiting request is removed on its own");
@@ -185,7 +213,8 @@ public final class SongDownloadServiceTest {
 		try {
 			service.start();
 			awaitEvent(service, e -> e instanceof SongDownloadService.Notice n && n.error(), 10_000);
-			check(!service.isAvailable(), "unsupported protocol disables the downloader");
+			check(!service.isAvailable() && service.getStatus(null) == SongDownloadService.ChartStatus.UNAVAILABLE,
+					"unsupported protocol disables the downloader");
 			check(service.submit(request("ok", null)) == SongDownloadService.SubmitResult.UNAVAILABLE,
 					"disabled downloader rejects requests");
 			String disabled = SongDownloadService.unavailableMessage("future", service, null);
@@ -227,8 +256,10 @@ public final class SongDownloadServiceTest {
 		try (SongDownloadService refusing = new SongDownloadService(DownloaderManifest.find(root, "refusing").orElseThrow(),
 				() -> new String[] { bmsRoot.toString() }, "test")) {
 			refusing.start();
-			awaitEvent(refusing, e -> e instanceof SongDownloadService.Notice n && n.error(), 5000);
+			var notice = (SongDownloadService.Notice) awaitEvent(refusing,
+					e -> e instanceof SongDownloadService.Notice n && n.error(), 5000);
 			String refused = SongDownloadService.unavailableMessage("refusing", refusing, null);
+			check(notice.message().equals(refused), "the notice uses the same translated reason: " + notice);
 			check(refused.contains("refused to start") && refused.contains("settings"),
 					"restarting alone does not help when initialize is refused: " + refused);
 		}
@@ -298,7 +329,11 @@ public final class SongDownloadServiceTest {
 					"completed download registers the chart folder: " + done);
 			check(service.submit(ok) == SongDownloadService.SubmitResult.ALREADY_QUEUED,
 					"a completed chart is not requested again before it is registered");
+			SongData okSong = new SongData();
+			okSong.setMd5(ok.md5);
+			check(service.getStatus(okSong) == SongDownloadService.ChartStatus.REGISTERING, "waiting for the song database");
 			service.registered(((SongDownloadService.Completed) done).request());
+			check(service.getStatus(okSong) == SongDownloadService.ChartStatus.IDLE, "registered");
 
 			// 要求によらない配置の通知: 楽曲ルート内の譜面のフォルダだけを登録する
 			Path added = chart(bmsRoot.resolve("added by gui"), "g.bms");
@@ -316,7 +351,7 @@ public final class SongDownloadServiceTest {
 			DownloadRequest hang = new DownloadRequest(null, md5(hangChart), "hang", null, null, json(hangChart), null, null, null, null);
 			check(service.submit(hang) == SongDownloadService.SubmitResult.QUEUED, "hang request queued");
 			check(service.submit(hang) == SongDownloadService.SubmitResult.ALREADY_QUEUED, "duplicate request is not sent");
-			check(service.getStatusText(null) != null, "status is shown while a request is pending");
+			check(service.getStatusText(null, null) != null, "status is shown while a request is pending");
 
 			// 失敗: ダウンローダーのエラーと fallbackUrl
 			DownloadRequest notFound = request("notfound", null);
@@ -326,7 +361,9 @@ public final class SongDownloadServiceTest {
 			SongData song = new SongData();
 			song.setMd5(notFound.md5);
 			check("https://example.com/song".equals(service.getFallbackUrl(song)), "fallback URL is remembered");
-			check(service.isFailed(song) && !service.isActive(song), "a failed chart is remembered as failed");
+			check(service.isFailed(song) && !service.isActive(song)
+					&& service.getStatus(song) == SongDownloadService.ChartStatus.FAILED, "a failed chart is remembered as failed");
+			check(service.errorText(failed.error()).equals("not found"), "the downloader's own message is shown as sent");
 			check(SongDownloadService.openDownloadSite(service, song, "https://example.com/song"::equals)
 					.equals(SongDownloadService.DOWNLOAD_SITE_OPENED),
 					"the remembered fallback URL counts as a download site");
@@ -375,10 +412,12 @@ public final class SongDownloadServiceTest {
 			Thread.sleep(300);
 			SongData slowSong = new SongData();
 			slowSong.setMd5(slow.md5);
-			String selected = service.getStatusText(slowSong);
-			check(selected.startsWith("downloading: slow") && selected.contains("(+1)") && selected.contains("cancel"),
+			String selected = service.getStatusText(slowSong, "[cancel]");
+			check(selected.equals("Downloading: slow (+1) [cancel] 1MB / 4MB"),
 					"the selected chart comes first in the status: " + selected);
-			check(!service.getStatusText(new SongData()).contains("cancel"), "no cancel hint for another chart");
+			check(service.getProgress(slowSong) == 25
+					&& service.getStatus(slowSong) == SongDownloadService.ChartStatus.DOWNLOADING, "progress for the skin");
+			check(!service.getStatusText(new SongData(), "[cancel]").contains("cancel"), "no cancel hint for another chart");
 			service.cancel(slowSong);
 			check(awaitFailed(service).error().code == DownloaderException.CANCELLED, "cancel reaches the downloader");
 			check(!service.isFailed(slowSong) && !service.isActive(slowSong), "a cancelled chart is not a failed chart");

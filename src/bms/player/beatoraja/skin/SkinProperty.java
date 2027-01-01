@@ -273,6 +273,10 @@ public class SkinProperty {
 	public static final int STRING_IR_USER_NAME = 1021;
 	public static final int STRING_SONG_HASH_MD5 = 1030;
 	public static final int STRING_SONG_HASH_SHA256 = 1031;
+	/** Progress of the selected (or the running) song download; empty when nothing is requested. */
+	public static final int STRING_DOWNLOAD_STATUS = 1032;
+	/** Latest song download notice, for as long as it would be shown on the screen. */
+	public static final int STRING_DOWNLOAD_MESSAGE = 1033;
 	public static final int STRING_PRACTICE_ITEM1 = 1040;
 	public static final int STRING_PRACTICE_ITEM16 = 1055;
 	public static final int STRING_PRACTICE_ITEM_LABEL1 = 1060;
@@ -608,6 +612,13 @@ public class SkinProperty {
 	public static final int NUMBER_RESOURCE_BGA_RATE_AFTERDOT = 358;
 	/** Number of missing #WAV / #BMP files of the chart. */
 	public static final int NUMBER_RESOURCE_MISSING_FILES = 359;
+
+	/** Download state of the selected chart: 0 idle, 1 waiting, 2 downloading, 3 cancelling, 4 registering, 5 failed, 6 no downloader. */
+	public static final int NUMBER_DOWNLOAD_STATE = 1032;
+	/** Percentage of the download shown by STRING_DOWNLOAD_STATUS; hidden while unknown. */
+	public static final int NUMBER_DOWNLOAD_PROGRESS = 1033;
+	/** Number of running and waiting downloads. */
+	public static final int NUMBER_DOWNLOAD_COUNT = 1034;
 
 	public static final int NUMBER_SONGGAUGE_TOTAL = 368;
 

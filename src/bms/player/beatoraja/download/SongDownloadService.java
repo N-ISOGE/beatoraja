@@ -41,11 +41,12 @@ import bms.player.beatoraja.song.SongData;
 public final class SongDownloadService implements AutoCloseable {
 
 	public static final int PROTOCOL_VERSION = 1;
-	public static final String NO_DOWNLOAD_SITE = "No download site is known for this chart.";
-	public static final String DOWNLOAD_SITE_OPENED = "Opening the download site.";
-	public static final String DOWNLOAD_SITE_NOT_OPENED = "Could not open the download site in a browser.";
+	/** {@link #openDownloadSite} の結果。{@link DownloadText} のキー */
+	public static final String NO_DOWNLOAD_SITE = "DOWNLOAD_SITE_NONE";
+	public static final String DOWNLOAD_SITE_OPENED = "DOWNLOAD_SITE_OPENED";
+	public static final String DOWNLOAD_SITE_NOT_OPENED = "DOWNLOAD_SITE_NOT_OPENED";
 	/** 再起動だけでは直らないため、設定の確認を先に求める */
-	private static final String REFUSED_TO_START = "Song downloader refused to start. Check its settings, then restart beatoraja.";
+	private static final String REFUSED_TO_START = "DOWNLOAD_REFUSED";
 	static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(5);
 	private static final long[] RESTART_DELAYS_MS = { 1000, 5000, 30000 };
 	private static final int MAX_CONCURRENT_LIMIT = 16;
@@ -90,6 +91,11 @@ public final class SongDownloadService implements AutoCloseable {
 	public record BatchResult(int requested, int active, int rejected) {
 	}
 
+	/** スキンへ渡す譜面の状態。順番（ordinal）がスキンから見える値なので、並べ替えない */
+	public enum ChartStatus {
+		IDLE, WAITING, DOWNLOADING, CANCELLING, REGISTERING, FAILED, UNAVAILABLE
+	}
+
 	private enum State {
 		STARTING, READY, RESTARTING, DISABLED, CLOSED
 	}
@@ -116,8 +122,8 @@ public final class SongDownloadService implements AutoCloseable {
 
 	// 以下は this で同期する
 	private State state = State.STARTING;
-	/** 無効化した理由と対処（画面表示用） */
-	private String disabledText = "Song downloader is disabled after an error. Restart beatoraja to retry.";
+	/** 無効化した理由と対処（{@link DownloadText} のキー） */
+	private String disabledKey = "DOWNLOAD_DISABLED";
 	private DownloaderProcess process;
 	private int maxConcurrent = 1;
 	private int restarts;
@@ -270,27 +276,32 @@ public final class SongDownloadService implements AutoCloseable {
 	public static String unavailableMessage(String downloaderId, SongDownloadService service, SongData song) {
 		String reason;
 		if (downloaderId == null || downloaderId.isEmpty()) {
-			reason = "No song downloader is selected (launcher: External Tools > Plugins).";
+			reason = DownloadText.get("DOWNLOAD_NOT_SELECTED");
 		} else if (service == null) {
-			reason = "Song downloader not found or not compatible: " + DownloaderManifest.DEFAULT_ROOT.resolve(downloaderId)
-					.resolve(DownloaderManifest.FILE_NAME).toString().replace('\\', '/');
+			reason = DownloadText.get("DOWNLOAD_NOT_FOUND", DownloaderManifest.DEFAULT_ROOT.resolve(downloaderId)
+					.resolve(DownloaderManifest.FILE_NAME).toString().replace('\\', '/'));
 		} else if (!service.isAvailable()) {
 			reason = service.getDisabledText();
 		} else if (DownloadRequest.of(song, null) == null) {
-			reason = "This chart has no hash to request a download.";
+			reason = DownloadText.get("DOWNLOAD_NO_HASH");
 		} else {
-			reason = "Song downloader is unavailable.";
+			reason = DownloadText.get("DOWNLOAD_UNAVAILABLE");
 		}
 		return reason;
 	}
 
 	private synchronized String getDisabledText() {
-		return disabledText;
+		return DownloadText.get(disabledKey);
 	}
 
-	/** {@code open_download_site} で開ける配布サイトがあるか */
-	public static boolean hasDownloadSite(SongDownloadService service, SongData song) {
-		return !downloadSites(service, song).isEmpty();
+	/** 失敗の理由。本体が判定した失敗は翻訳した文言、ダウンローダーの失敗は送られた文言のまま返す */
+	public String errorText(DownloaderException error) {
+		return switch (error.code) {
+		case DownloaderException.HOST_CRASHED -> DownloadText.get("DOWNLOAD_ERROR_CRASHED");
+		case DownloaderException.HOST_REJECTED -> DownloadText.get("DOWNLOAD_ERROR_REJECTED");
+		case DownloaderException.HOST_UNAVAILABLE -> getDisabledText();
+		default -> error.getMessage();
+		};
 	}
 
 	/** 楽曲と差分の配布サイト、ダウンローダーが失敗時に示したURL（重複は除く） */
@@ -300,7 +311,7 @@ public final class SongDownloadService implements AutoCloseable {
 	}
 
 	/**
-	 * 配布サイトをすべて開き、画面に出す結果の文言を返す。
+	 * 配布サイトをすべて開き、画面に出す結果の文言のキーを返す。
 	 *
 	 * @param opener URLを開き、成功したかを返す
 	 */
@@ -312,30 +323,64 @@ public final class SongDownloadService implements AutoCloseable {
 		return sites.stream().filter(opener).count() > 0 ? DOWNLOAD_SITE_OPENED : DOWNLOAD_SITE_NOT_OPENED;
 	}
 
+	/** 表示する要求。選択中の譜面を優先し、なければ処理中、順番待ちの順。要求がなければ null */
+	private Job shownJob(SongData selected) {
+		return Stream.concat(running.values().stream(), waiting.stream())
+				.filter(j -> j.request.isSameChart(selected)).findFirst()
+				.orElseGet(() -> running.isEmpty() ? waiting.peekFirst() : running.values().iterator().next());
+	}
+
+	private static ChartStatus statusOf(Job job) {
+		return job.cancelling ? ChartStatus.CANCELLING : job.callId < 0 ? ChartStatus.WAITING : ChartStatus.DOWNLOADING;
+	}
+
+	/** 譜面の状態 */
+	public synchronized ChartStatus getStatus(SongData song) {
+		Job job = shownJob(song);
+		if (job != null && job.request.isSameChart(song)) {
+			return statusOf(job);
+		}
+		if (registering.stream().anyMatch(r -> r.isSameChart(song))) {
+			return ChartStatus.REGISTERING;
+		}
+		return !isAvailable() ? ChartStatus.UNAVAILABLE : isFailed(song) ? ChartStatus.FAILED : ChartStatus.IDLE;
+	}
+
+	/** {@link #getStatusText} が示す要求の進捗（0～100）。全体の大きさが分からなければ -1 */
+	public synchronized int getProgress(SongData selected) {
+		Job job = shownJob(selected);
+		return job == null || job.receivedBytes < 0 || job.totalBytes <= 0 ? -1
+				: (int) Math.min(100, 100.0 * job.receivedBytes / job.totalBytes);
+	}
+
+	/** 処理中と順番待ちの要求数 */
+	public synchronized int getRequestCount() {
+		return running.size() + waiting.size();
+	}
+
 	/**
 	 * 画面に表示する進捗。処理中の要求がなければ null。
 	 *
 	 * @param selected 選択中の楽曲。処理中ならこの譜面の状態を優先して返す。なければ null
+	 * @param cancelHint 選択中の譜面を取り消せるときに添える操作の案内。不要なら null
 	 */
-	public synchronized String getStatusText(SongData selected) {
-		if (running.isEmpty() && waiting.isEmpty()) {
+	public synchronized String getStatusText(SongData selected, String cancelHint) {
+		Job job = shownJob(selected);
+		if (job == null) {
 			return null;
 		}
-		Job job = Stream.concat(running.values().stream(), waiting.stream())
-				.filter(j -> j.request.isSameChart(selected)).findFirst().orElse(null);
-		boolean isSelected = job != null;
-		if (!isSelected) {
-			job = running.isEmpty() ? waiting.peekFirst() : running.values().iterator().next();
-		}
-		StringBuilder sb = new StringBuilder(job.cancelling ? "cancelling: " : job.callId < 0 ? "waiting: " : "downloading: ")
-				.append(shorten(job.request.displayName()));
-		int others = running.size() + waiting.size() - 1;
+		StringBuilder sb = new StringBuilder(DownloadText.get(switch (statusOf(job)) {
+		case CANCELLING -> "DOWNLOAD_CANCELLING";
+		case WAITING -> "DOWNLOAD_WAITING";
+		default -> "DOWNLOAD_RUNNING";
+		}, shorten(job.request.displayName())));
+		int others = getRequestCount() - 1;
 		if (others > 0) {
 			sb.append(" (+").append(others).append(")");
 		}
 		// 長い進捗の文言で画面の外に出ないよう、操作の案内を先に置く
-		if (isSelected && !job.cancelling) {
-			sb.append(" [next replay key: cancel]");
+		if (cancelHint != null && !job.cancelling && job.request.isSameChart(selected)) {
+			sb.append(" ").append(cancelHint);
 		}
 		if (job.message != null) {
 			sb.append(" ").append(job.message);
@@ -403,7 +448,7 @@ public final class SongDownloadService implements AutoCloseable {
 		int protocol = manifest.selectProtocol(PROTOCOL_VERSION);
 		if (protocol < 0) {
 			disable("ダウンローダー " + manifest.name + " は対応していないプロトコルです",
-					"Song downloader is not compatible with this version of beatoraja.");
+					"DOWNLOAD_INCOMPATIBLE");
 			return;
 		}
 		DownloaderProcess p;
@@ -535,6 +580,7 @@ public final class SongDownloadService implements AutoCloseable {
 			}
 			// 取り消しを求めた後の失敗は、ダウンローダーがどのコードで応答しても取り消しとして扱う
 			if (job.cancelling && event instanceof Failed f && f.error.code != DownloaderException.CANCELLED) {
+				Logger.getGlobal().info("取り消し中に届いた失敗: code " + f.error.code);
 				event = new Failed(job.request, new DownloaderException(DownloaderException.CANCELLED, f.error.getMessage()));
 			}
 			if (event instanceof Failed f) {
@@ -601,23 +647,23 @@ public final class SongDownloadService implements AutoCloseable {
 		}
 	}
 
-	/** @param text 画面に出す理由と対処。null なら再起動を促す既定の文言 */
-	private void disable(String message, String text) {
+	/** @param key 画面に出す理由と対処（{@link DownloadText} のキー）。null なら再起動を促す既定の文言 */
+	private void disable(String message, String key) {
 		List<Job> dropped;
 		synchronized (this) {
 			if (state == State.CLOSED) {
 				return;
 			}
 			state = State.DISABLED;
-			if (text != null) {
-				disabledText = text;
+			if (key != null) {
+				disabledKey = key;
 			}
 			dropped = new ArrayList<>(waiting);
 			waiting.clear();
 			for (Job job : dropped) {
 				events.add(new Failed(job.request, new DownloaderException(DownloaderException.HOST_UNAVAILABLE, message)));
 			}
-			events.add(new Notice(message, true));
+			events.add(new Notice(getDisabledText(), true));
 		}
 		Logger.getGlobal().warning(message);
 	}

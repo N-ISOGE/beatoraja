@@ -10,7 +10,6 @@ import java.util.stream.Collectors;
 import bms.player.beatoraja.download.SongDownloadService;
 import bms.player.beatoraja.select.bar.*;
 import bms.player.beatoraja.song.SongData;
-import bms.player.beatoraja.skin.property.EventFactory.EventType;
 
 import bms.player.beatoraja.external.DesktopActions;
 
@@ -107,10 +106,9 @@ public enum MusicSelectCommand {
 		}
 	}),
 	/**
-	 * 未所持の楽曲・コースのダウンロードが処理中なら取り消す。楽曲の直近の要求が失敗していれば配布サイトを開く。
-	 * 今は NEXT_REPLAY と同じキーから呼ぶ。別のキーに割り当てられるよう、独立したコマンドにしている
+	 * 未所持の楽曲・コースのダウンロードが処理中なら取り消す。NEXT_REPLAY と同じキーから呼ぶ
 	 */
-	DOWNLOAD_ACTION(selector -> {
+	CANCEL_DOWNLOAD(selector -> {
 		final SongDownloadService download = selector.main.getSongDownloadService();
 		if (download == null) {
 			return;
@@ -119,16 +117,7 @@ public enum MusicSelectCommand {
 		if (current instanceof GradeBar course && course.getSongDatas() != null) {
 			Arrays.stream(course.getSongDatas()).forEach(download::cancel);
 		} else if (current instanceof SongBar songBar && songBar.getSongData() != null) {
-			final SongData song = songBar.getSongData();
-			if (download.isActive(song)) {
-				download.cancel(song);
-			} else if (download.isFailed(song)) {
-				if (SongDownloadService.hasDownloadSite(download, song)) {
-					selector.executeEvent(EventType.open_download_site);
-				} else {
-					selector.main.getMessageRenderer().addMessage(SongDownloadService.NO_DOWNLOAD_SITE, 5000, Color.YELLOW, 1);
-				}
-			}
+			download.cancel(songBar.getSongData());
 		}
 	}),
 	/**

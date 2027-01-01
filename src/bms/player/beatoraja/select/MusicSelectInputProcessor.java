@@ -111,10 +111,10 @@ public final class MusicSelectInputProcessor {
         if (keyboard.consumeShortcut(KeyboardShortcut.NEXT_REPLAY)
                 || (!input.startPressed() && !input.isSelectPressed() && !keyboard.isShortcutHeld(KeyboardShortcut.OPTIONS)
                         && select.getClickPanel() == 0 && property.isPressed(input, NEXT_REPLAY, true))) {
-            // change replay. 未所持の楽曲・コースにはリプレイがないので、ダウンロードの操作に使う
+            // change replay. 未所持の楽曲・コースにはリプレイがないので、ダウンロードの取り消しに使う
             final boolean missing = (current instanceof SongBar song && !song.existsSong())
                     || (current instanceof GradeBar course && !course.existsAllSongs());
-            select.execute(missing ? MusicSelectCommand.DOWNLOAD_ACTION : MusicSelectCommand.NEXT_REPLAY);
+            select.execute(missing ? MusicSelectCommand.CANCEL_DOWNLOAD : MusicSelectCommand.NEXT_REPLAY);
         }
         if (input.startPressed() && !input.isSelectPressed()) {
             bar.resetInput();
@@ -306,7 +306,11 @@ public final class MusicSelectInputProcessor {
             bar.input();
             select.setPanelState(0);
 
-            if (current instanceof SelectableBar) {
+            final String siteKey = select.main.getConfig().getDownloadSiteKey();
+            if (current instanceof SongBar song && !song.existsSong() && !siteKey.isEmpty()
+                    && property.isPressed(input, MusicSelectKey.valueOf(siteKey), true)) {
+                select.main.openDownloadSite(song.getSongData());
+            } else if (current instanceof SelectableBar) {
                 if (property.isPressed(input, PLAY, true) || input.isControlKeyPressed(ControlKeys.RIGHT) || input.isControlKeyPressed(ControlKeys.ENTER)) {
                     // play
                     select.selectSong(BMSPlayerMode.PLAY);

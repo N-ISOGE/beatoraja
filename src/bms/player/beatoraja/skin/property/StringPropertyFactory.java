@@ -6,6 +6,7 @@ import bms.player.beatoraja.select.RandomStageData;
 import bms.player.beatoraja.config.KeyConfiguration;
 import bms.player.beatoraja.config.SkinConfiguration;
 import bms.player.beatoraja.decide.MusicDecide;
+import bms.player.beatoraja.download.SongDownloadService;
 import bms.player.beatoraja.ir.IRScoreData;
 import bms.player.beatoraja.ir.RankingData;
 import bms.player.beatoraja.play.BMSPlayer;
@@ -435,6 +436,12 @@ public class StringPropertyFactory {
 			final SongData song = state.resource.getSongdata();
 			return song != null ? song.getSha256() : "";
 		}),
+		download_status(STRING_DOWNLOAD_STATUS, state -> {
+			final SongDownloadService download = state.main.getSongDownloadService();
+			final String status = download != null ? download.getStatusText(state.resource.getSongdata(), null) : null;
+			return status != null ? status : "";
+		}),
+		download_message(STRING_DOWNLOAD_MESSAGE, state -> state.main.getDownloadNotice()),
 		;
 		
 		/**

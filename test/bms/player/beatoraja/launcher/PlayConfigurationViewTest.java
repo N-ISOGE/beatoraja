@@ -288,7 +288,17 @@ public final class PlayConfigurationViewTest {
                 """.formatted(os,os));
             view.rescan();
             downloader.setValue("demo");
+            var messages = (javafx.scene.control.CheckBox) fields.get("downloadMessages");
+            @SuppressWarnings("unchecked")
+            var siteKey = (ComboBox<String>) fields.get("downloadSiteKey");
+            if (!messages.isSelected() || !"REPLAY".equals(siteKey.getValue())
+                    || siteKey.getItems().stream().anyMatch(key -> siteKey.getConverter().toString(key).isBlank()))
+                throw new AssertionError("Download options: "+locale);
+            messages.setSelected(false);
+            siteKey.setValue("AUTO");
             view.commit(config);
+            if (config.isDownloadMessages() || !"AUTO".equals(config.getDownloadSiteKey()))
+                throw new AssertionError("Download options are not saved");
             view.rescan();
             if (open.isDisable() || !"demo".equals(config.getDownloader()))
                 throw new AssertionError("Selected downloader");
