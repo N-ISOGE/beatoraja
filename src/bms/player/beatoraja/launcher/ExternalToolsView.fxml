@@ -17,6 +17,9 @@
             <Button fx:id="openDownloader" text="%TOOL_GUI" onAction="#openGui"/>
             <Button fx:id="checkDownload" text="%TOOL_CHECK" onAction="#testDownload"/>
         </HBox>
+        <HBox alignment="CENTER_LEFT" spacing="8">
+            <Label text="%DOWNLOAD_SITE_KEY"/><ComboBox fx:id="downloadSiteKey" prefWidth="285"/>
+        </HBox>
         <Label fx:id="downloadStatus" wrapText="true"/>
         <Separator/>
         <Label text="%TOOL_PREVIEW" style="-fx-font-weight: bold;"/>
