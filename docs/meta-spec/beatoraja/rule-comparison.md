@@ -98,6 +98,8 @@ PG 폭으로 비교한다. 괄호는 beatoraja 배율이다.
 | raindrop | beatoraja와 같음(사용자 설정을 따름) | beatoraja 방식. 콤보 끊김 (JP:63) | beatoraja와 같음 |
 | Bemuse | beatoraja와 같음 | 해당 없음 (JM:359-364; 시험 `SecondaryJudgingTest:349-351`) | beatoraja와 같음 |
 
+누름에 딸린 소리와 키 빔의 차이는 [건반 누르기](action-key-press.md) 2절 ③에 있다.
+
 ## 5. 시각, STOP, 변속
 
 | 규칙 | 시각 단위와 기준 | STOP | 변속(BPM 변화) | `#SCROLL`·`#SPEED` |

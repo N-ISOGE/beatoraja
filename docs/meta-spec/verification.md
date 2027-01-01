@@ -65,6 +65,8 @@
 | D | CN·HCN 끝의 늦은 BD 일부에 닿을 수 없다. 끝 표는 5키 250, 9키 283인데, 놓침 처리는 일반 노트 폭(5키 150, 9키 183)으로 먼저 끝난다(RANK 3) | `P JudgeProperty.java:14, 36`, `P JudgeManager.java:604-605, 644-645, 665-674` | 표에 적힌 폭과 실제가 다르다. 7·24키는 두 값이 같아 문제없음 |
 | E | HCN 간격의 주석은 ms인데 값 200000은 마이크로초다 | `P JudgeManager.java:24-26` | 주석만 |
 | F | LR2 시험 README는 주 규칙에서 EASY·NORMAL·HARD·HAZARD만 된다고 적지만, 보조에서는 ASSIST EASY·EX HARD도 바꿔서 실행한다는 말이 없다 | `test/resources/play/lunatic-rave2/README.md`, `P LunaticRave2GrooveGauge.java:18-24` | 설명 부족 |
+| G | **주 규칙 Pulsus로 치면 건반 소리와 키 빔이 나오지 않는다.** 누름을 처리하는 길에서 소리와 빔을 부르기 전에 돌아간다. dev `b385d711`도 같다 | `P JudgeManager.java:302-305, 524-549`. 빔을 켜는 곳은 `P JudgeManager.java:453`과 `P LunaticRave2JudgeManager.java:245`뿐 | 플레이에 바로 느껴질 수 있다. 미확인 |
+| H | 주 규칙 Angolmois로 치면 키 빔이 켜지지 않는다. 소리는 난다 | `P AngolmoisJudgeManager.java:35-55, 82-84` | 화면만. 미확인 |
 
 ## 3. 숫자 재대조 (자체 검토)
 
@@ -135,7 +137,7 @@
 | 주장 | 근거 | 수준 |
 |---|---|---|
 | 실패 화면의 다시 시작 조건 | `P BMSPlayer.java:846-861` | 코드 |
-| START 또는 SELECT와 건반 | `P ControlInputProcessor.java:94-139, 178-207` | 코드. 같은 누름이 판정도 받는지는 미확인 |
+| START 또는 SELECT와 건반 | `P ControlInputProcessor.java:94-139, 178-208`. 판정은 `P AbstractJudgeManager.java:324-346`에서 따로 읽음 | 코드. 같은 누름이 판정도 받는다 |
 | 리플레이 입력은 사람의 입력과 같은 판정 경로로 들어간다 | `P KeyInputProccessor.java:226-235` | 코드 |
 | `no_speed`가 걸리는 곳 | `P BMSPlayer.java:556-559, 1256-1258`, `P LaneRenderer.java:109-115` | 코드 |
 | 부정 조건의 답이 갈림 | `skin/property/BooleanPropertyFactory.java:95-107, 399-403, 627-628` | 코드. 곡 정보가 없는 화면에서 실제로 보이는지는 미확인 |
@@ -252,7 +254,7 @@
 
 ### 사례 5. 행동과 조건
 
-1. **칠 때와 바꿀 때**: 7키 일반 플레이에서 START를 누른 채 노트에 맞춰 건반을 친다. 볼 것: 속도가 바뀌면서 판정도 나오는지.
+1. **칠 때와 바꿀 때**: 7키 일반 플레이에서 START를 누른 채 노트에 맞춰 건반을 친다. 기대 결과: 속도가 바뀌면서 판정도 나온다.
 2. **다시 하기**: 단곡에서 RANDOM으로 실패한 뒤 SELECT를 누른다. 같은 배치로 시작한다. 보조 옵션을 켜고 되풀이한다. 기대 결과: 배치가 바뀌고, 화면에 이유가 나오지 않는다.
 3. **코스의 칸**: 단위 인정이 아닌 코스를 정규 배치로 마치고 리플레이를 저장한 뒤, RANDOM으로 한 번 더 한다. 기대 결과: 점수는 따로 남고, 같은 번호의 리플레이는 하나를 함께 쓴다.
 
@@ -272,6 +274,14 @@
 2. **컨트롤러 방식**: 컨트롤러가 있으면 `controllerBackend`를 `SDL`과 `SDL_ASYNC`로 바꾸고, 최대 FPS 30에서 아주 짧게 여러 번 두드린다. 기대 결과: `SDL`에서 놓치는 누름이 더 많다.
 3. **기록에 남는 장치**: 건반을 대부분 컨트롤러에 배정하고 나머지 하나만 키보드에 배정한 뒤, 키보드로 그 하나만 친다. 기대 결과: 플레이마다의 기록에는 컨트롤러로 남는다.
 
+### 사례 8. 누름의 응답
+
+소리 파일이 있는 7키 채보를 쓴다. 롱노트는 LN, 게이지는 NORMAL.
+
+1. 주 규칙을 beatoraja, LR2, Angolmois, Pulsus로 바꿔 가며 같은 부분을 친다. 기대 결과: beatoraja와 LR2는 소리와 키 빔이 모두 나온다. Angolmois는 소리만 난다. Pulsus는 둘 다 없고 배경음만 난다.
+2. 노트가 없는 곳에서 건반을 누른다. 기대 결과: beatoraja는 바로 앞에 지나간 노트의 소리가 난다.
+3. 런처에서 `WINDOW HOLD`를 켜고 START를 누르지 않은 채 친다. 기대 결과: 건반을 칠 때마다 하이스피드가 바뀐다.
+
 ## 6. 못 확인한 것
 
 - 실제 플레이 결과 전부. 게임도 시험도 돌리지 않았다.
@@ -284,6 +294,7 @@
 - 코스 도중 게임을 끄면 되돌리기 전의 게이지 선택이 저장되는지.
 - 리플레이, 점수 DB, 난이도표 파일을 읽지 못했을 때의 처리.
 - 스킨이 정한 실패 화면 시간에 따라 바로 다시 하기가 실제로 막히는지.
-- 각 분야의 차이를 모두 모았는지. 지금은 분야마다 일부만 분해했다.
+- 각 분야의 차이를 모두 모았는지. 지금은 분야마다 일부만 분해했다([분야별 규약](beatoraja/field-conventions.md) 10절).
+- MIDI에서 짧은 누름을 실제로 놓치는지.
 
 돌려 보면 좋은 기존 시험(실행하지 않음): LR2 비교 묶음, `AngolmoisComparisonTest`(C 컴파일러 필요), `PulsusComparisonTest`, `PrimaryScoringTest`, `SecondaryJudgingTest`, `Nanasi1552ComparisonTest`.
