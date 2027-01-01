@@ -45,7 +45,8 @@ final class FontSession {
      * only refill the same amount, so it stays.
      */
     private boolean startedOnEmptyAtlas;
-    private final int fallbackPageOffset;
+    /** 代替ページの先頭の番号。主ページが増えると {@link #syncMainPages} が後ろへずらす。 / Number of the first fallback page; {@link #syncMainPages} moves it back when main pages are added. */
+    private int fallbackPageOffset;
     private final Array<TextureRegion> fallbackRegions = new Array<>();
     private static long nextGeneration;
     private final long generation = ++nextGeneration;
@@ -107,12 +108,14 @@ final class FontSession {
                 try { transparent.setColor(0); transparent.fill(); packer.pack("empty-font-page", transparent); }
                 finally { transparent.dispose(); }
             }
-            generated = generator.generateFont(parameter);
+            MainFontData data = new MainFontData();
+            generated = generator.generateFont(parameter, data);
             if (bms.player.beatoraja.DrawDiagnostics.enabled()) {
                 for (PixmapPacker.Page page : packer.getPages()) bms.player.beatoraja.DrawDiagnostics.label(page.getTexture(), "font page");
             }
             acquired = FallbackAtlas.acquire(parameter, previous != null ? previous.fallbackAtlas : null);
-            return new FontSession(parameter, generated, packer, acquired);
+            data.session = new FontSession(parameter, generated, packer, acquired);
+            return data.session;
         } catch (RuntimeException e) {
             parameter.packer = previousPacker;
             try {
@@ -246,6 +249,43 @@ final class FontSession {
     /** 代替ページ上のグリフか。 / Whether the glyph lives on a fallback page. */
     boolean isFallbackPage(int page) { return page >= fallbackPageOffset; }
     static void invalidateSharedAtlases() { FallbackAtlas.invalidateAll(); SystemFallbackAtlas.invalidateAll(); }
+
+    /** 増分生成で主ページが増えたことをセッションに伝える。 / Tells the session when incremental generation adds a main page. */
+    private static final class MainFontData extends FreeTypeFontGenerator.FreeTypeBitmapFontData {
+        private FontSession session;
+
+        @Override
+        public BitmapFont.Glyph getGlyph(char ch) {
+            BitmapFont.Glyph glyph = super.getGlyph(ch);
+            if (session != null) session.syncMainPages(glyph);
+            return glyph;
+        }
+    }
+
+    /**
+     * 増えた主ページを代替ページの前に入れ、代替グリフの番号をその分ずらす。libGDX は領域の数だけを見るので、代替ページが
+     * 既に並んでいると新しい主ページを加えず、{@code created} は代替ページを指してしまう。
+     * Inserts added main pages before the fallback pages and moves the fallback glyphs' page numbers by as much. libGDX only
+     * looks at the number of regions, so with fallback pages already listed it does not add the new main page and
+     * {@code created} would point at a fallback page.
+     */
+    private void syncMainPages(BitmapFont.Glyph created) {
+        int added = packer.getPages().size - fallbackPageOffset;
+        if (disposed || added <= 0) return;
+        Array<TextureRegion> regions = font.getRegions();
+        regions.truncate(fallbackPageOffset);
+        packer.updateTextureRegions(regions, parameter.minFilter, parameter.magFilter, parameter.genMipMaps);
+        regions.addAll(fallbackRegions);
+        for (BitmapFont.Glyph[] glyphPage : font.getData().glyphs) {
+            if (glyphPage == null) continue;
+            for (BitmapFont.Glyph glyph : glyphPage) {
+                if (glyph != null && glyph != created && glyph.page >= fallbackPageOffset) glyph.page += added;
+            }
+        }
+        fallbackPageOffset += added;
+        // 代替ページの大きさで計算された UV を直す。 / Redo the UVs, which were computed for the fallback page's size.
+        if (created != null) font.getData().setGlyphRegion(created, regions.get(created.page));
+    }
 
     private void updateFallbackRegions() {
         fallbackAtlas.packer.updateTextureRegions(fallbackRegions, parameter.minFilter, parameter.magFilter,
