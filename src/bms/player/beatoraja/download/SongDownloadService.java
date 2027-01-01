@@ -61,6 +61,11 @@ public final class SongDownloadService implements AutoCloseable {
 		UNAVAILABLE
 	}
 
+	/** スキンへ渡す譜面の状態。順番（ordinal）がスキンから見える値なので、並べ替えない */
+	public enum ChartStatus {
+		IDLE, WAITING, DOWNLOADING, CANCELLING, REGISTERING, FAILED, UNAVAILABLE
+	}
+
 	/** メインスレッドへ渡す出来事 */
 	public sealed interface Event permits Completed, Failed, Notice, LibraryAdded {
 	}
@@ -221,6 +226,36 @@ public final class SongDownloadService implements AutoCloseable {
 	public synchronized boolean isActive(SongData song) {
 		return waiting.stream().anyMatch(j -> j.request.isSameChart(song))
 				|| running.values().stream().anyMatch(j -> j.request.isSameChart(song));
+	}
+
+	/** 譜面の処理中（順番待ちを含む）の要求。なければ null */
+	private Job jobOf(SongData song) {
+		return Stream.concat(running.values().stream(), waiting.stream())
+				.filter(j -> j.request.isSameChart(song)).findFirst().orElse(null);
+	}
+
+	/** 譜面の状態 */
+	public synchronized ChartStatus getStatus(SongData song) {
+		Job job = jobOf(song);
+		if (job != null) {
+			return job.cancelling ? ChartStatus.CANCELLING : job.callId < 0 ? ChartStatus.WAITING : ChartStatus.DOWNLOADING;
+		}
+		if (registering.stream().anyMatch(r -> r.isSameChart(song))) {
+			return ChartStatus.REGISTERING;
+		}
+		return !isAvailable() ? ChartStatus.UNAVAILABLE : isFailed(song) ? ChartStatus.FAILED : ChartStatus.IDLE;
+	}
+
+	/** 譜面のダウンロードの進捗（0～100）。処理中でないか、全体の大きさが分からなければ -1 */
+	public synchronized int getProgress(SongData song) {
+		Job job = jobOf(song);
+		return job == null || job.receivedBytes < 0 || job.totalBytes <= 0 ? -1
+				: (int) Math.min(100, 100.0 * job.receivedBytes / job.totalBytes);
+	}
+
+	/** 処理中と順番待ちの要求数 */
+	public synchronized int getRequestCount() {
+		return running.size() + waiting.size();
 	}
 
 	private boolean isActive(DownloadRequest request) {

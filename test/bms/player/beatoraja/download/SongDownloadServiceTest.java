@@ -167,6 +167,10 @@ public final class SongDownloadServiceTest {
 			check(!service.isActive(first) && service.isActive(second), "a waiting request is removed on its own");
 			check(awaitFailed(service).error().code == DownloaderException.CANCELLED && !service.isFailed(first),
 					"cancelling a waiting request is not a failure");
+			check(service.getStatus(second) == SongDownloadService.ChartStatus.WAITING
+					&& service.getStatus(first) == SongDownloadService.ChartStatus.IDLE
+					&& service.getStatus(null) == SongDownloadService.ChartStatus.IDLE
+					&& service.getRequestCount() == 2 && service.getProgress(second) == -1, "state of waiting requests");
 		}
 	}
 
@@ -188,6 +192,7 @@ public final class SongDownloadServiceTest {
 			check(!service.isAvailable(), "unsupported protocol disables the downloader");
 			check(service.submit(request("ok", null)) == SongDownloadService.SubmitResult.UNAVAILABLE,
 					"disabled downloader rejects requests");
+			check(service.getStatus(null) == SongDownloadService.ChartStatus.UNAVAILABLE, "state of a disabled downloader");
 			String disabled = SongDownloadService.unavailableMessage("future", service, null);
 			check(disabled.contains("not compatible"), "an unsupported protocol is explained: " + disabled);
 		} finally {
@@ -298,7 +303,11 @@ public final class SongDownloadServiceTest {
 					"completed download registers the chart folder: " + done);
 			check(service.submit(ok) == SongDownloadService.SubmitResult.ALREADY_QUEUED,
 					"a completed chart is not requested again before it is registered");
+			SongData okSong = new SongData();
+			okSong.setMd5(ok.md5);
+			check(service.getStatus(okSong) == SongDownloadService.ChartStatus.REGISTERING, "waiting for the song database");
 			service.registered(((SongDownloadService.Completed) done).request());
+			check(service.getStatus(okSong) == SongDownloadService.ChartStatus.IDLE, "registered");
 
 			// 要求によらない配置の通知: 楽曲ルート内の譜面のフォルダだけを登録する
 			Path added = chart(bmsRoot.resolve("added by gui"), "g.bms");
@@ -330,6 +339,7 @@ public final class SongDownloadServiceTest {
 			check(SongDownloadService.openDownloadSite(service, song, "https://example.com/song"::equals)
 					.equals(SongDownloadService.DOWNLOAD_SITE_OPENED),
 					"the remembered fallback URL counts as a download site");
+			check(service.getStatus(song) == SongDownloadService.ChartStatus.FAILED, "state of a failed chart");
 			SongData noHash = new SongData();
 			String hashless = SongDownloadService.unavailableMessage("fake", service, noHash);
 			check(hashless.contains("no hash"), hashless);
@@ -373,6 +383,11 @@ public final class SongDownloadServiceTest {
 			DownloadRequest slow = new DownloadRequest(null, md5(slowChart), "slow", null, null, json(slowChart), null, null, null, null);
 			service.submit(slow);
 			Thread.sleep(300);
+			SongData downloading = new SongData();
+			downloading.setMd5(slow.md5);
+			check(service.getStatus(downloading) == SongDownloadService.ChartStatus.DOWNLOADING && service.getProgress(downloading) == 25
+					&& service.getProgress(new SongData()) == -1 && service.getRequestCount() == 2, "progress of the selected chart only");
+
 			SongData slowSong = new SongData();
 			slowSong.setMd5(slow.md5);
 			String selected = service.getStatusText(slowSong);
