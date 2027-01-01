@@ -5,6 +5,7 @@ import bms.player.beatoraja.audio.EqualizerControl;
 import bms.player.beatoraja.*;
 import bms.player.beatoraja.config.KeyConfiguration;
 import bms.player.beatoraja.config.SkinConfiguration;
+import bms.player.beatoraja.download.SongDownloadService;
 import bms.player.beatoraja.external.DesktopActions;
 import bms.player.beatoraja.MainState.MainStateType;
 import bms.player.beatoraja.ir.*;
@@ -716,18 +717,10 @@ public class EventFactory {
 				if (current instanceof SongBar) {
 					final SongData song = ((SongBar) current).getSongData();
 					if (song != null) {
-						if (song.getUrl() != null && song.getUrl().length() > 0) {
-							DesktopActions.openUri(song.getUrl());
-						}
-						if (song.getAppendurl() != null && song.getAppendurl().length() > 0
-								&& !song.getAppendurl().equals(song.getUrl())) {
-							DesktopActions.openUri(song.getAppendurl());
-						}
-						// 外部ダウンローダーが失敗時に示したURL
-						var download = selector.main.getSongDownloadService();
-						String fallback = download != null ? download.getFallbackUrl(song) : null;
-						if (fallback != null && !fallback.equals(song.getUrl()) && !fallback.equals(song.getAppendurl())) {
-							DesktopActions.openUri(fallback);
+						String result = SongDownloadService.openDownloadSite(selector.main.getSongDownloadService(), song,
+								DesktopActions::openUri);
+						if (result.equals(SongDownloadService.DOWNLOAD_SITE_NOT_OPENED)) {
+							selector.main.getMessageRenderer().addMessage(result, 5000, Color.YELLOW, 1);
 						}
 					}
 				}				

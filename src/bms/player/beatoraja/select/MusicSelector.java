@@ -566,6 +566,7 @@ public class MusicSelector extends MainState {
 		final GradeBar gradeBar = (GradeBar) manager.getSelected();
 		if (!gradeBar.existsAllSongs()) {
 			Logger.getGlobal().info("段位の楽曲が揃っていません");
+			execute(MusicSelectCommand.DOWNLOAD_SONG);
 			return;
 		}
 

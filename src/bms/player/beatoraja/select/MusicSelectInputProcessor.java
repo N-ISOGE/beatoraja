@@ -111,8 +111,10 @@ public final class MusicSelectInputProcessor {
         if (keyboard.consumeShortcut(KeyboardShortcut.NEXT_REPLAY)
                 || (!input.startPressed() && !input.isSelectPressed() && !keyboard.isShortcutHeld(KeyboardShortcut.OPTIONS)
                         && select.getClickPanel() == 0 && property.isPressed(input, NEXT_REPLAY, true))) {
-            // change replay
-            select.execute(MusicSelectCommand.NEXT_REPLAY);
+            // change replay. 未所持の楽曲・コースにはリプレイがないので、ダウンロードの操作に使う
+            final boolean missing = (current instanceof SongBar song && !song.existsSong())
+                    || (current instanceof GradeBar course && !course.existsAllSongs());
+            select.execute(missing ? MusicSelectCommand.DOWNLOAD_ACTION : MusicSelectCommand.NEXT_REPLAY);
         }
         if (input.startPressed() && !input.isSelectPressed()) {
             bar.resetInput();

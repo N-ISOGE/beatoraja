@@ -29,6 +29,8 @@ public final class SongDownloadServiceTest {
 		try {
 			bmsRoot = Files.createDirectories(temp.resolve("bms"));
 			manifestValidation();
+			unavailableMessagesWithoutService();
+			waitingRequests();
 			unsupportedProtocolDisables();
 			initializationLifecycle();
 			blockedPipeDoesNotBlockCaller();
@@ -120,6 +122,61 @@ public final class SongDownloadServiceTest {
 		}
 	}
 
+	/** ダウンローダーを使えない理由と、配布サイトを実際に開けたかどうかを示す */
+	private static void unavailableMessagesWithoutService() {
+		SongData withSite = new SongData();
+		withSite.setUrl("https://example.com/site");
+		String none = SongDownloadService.unavailableMessage("", null, withSite);
+		check(none.startsWith("No song downloader is selected") && none.contains("External Tools"), none);
+		List<String> opened = new ArrayList<>();
+		check(SongDownloadService.openDownloadSite(null, withSite, opened::add).equals(SongDownloadService.DOWNLOAD_SITE_OPENED)
+				&& opened.equals(List.of("https://example.com/site")), "the site is opened once: " + opened);
+		check(SongDownloadService.openDownloadSite(null, withSite, url -> false).equals(SongDownloadService.DOWNLOAD_SITE_NOT_OPENED),
+				"a browser failure is not reported as opened");
+		withSite.setAppendurl("https://example.com/append");
+		opened.clear();
+		check(SongDownloadService.openDownloadSite(null, withSite, url -> opened.add(url) && url.endsWith("append"))
+				.equals(SongDownloadService.DOWNLOAD_SITE_OPENED) && opened.size() == 2, "every site is tried: " + opened);
+		check(SongDownloadService.openDownloadSite(null, new SongData(), url -> true).equals(SongDownloadService.NO_DOWNLOAD_SITE),
+				"no site is known");
+
+		String notFound = SongDownloadService.unavailableMessage("ipfs", null, new SongData());
+		check(notFound.contains("tools/ipfs/" + DownloaderManifest.FILE_NAME), notFound);
+	}
+
+	/** 起動前（順番待ちだけ）の状態で、コースの一括要求・表示・取り消しを確認する */
+	private static void waitingRequests() throws Exception {
+		Path root = Files.createDirectories(temp.resolve("waiting/tools"));
+		writeManifest(root.resolve("fake"), "[1]", fakeCommand());
+		try (var service = new SongDownloadService(DownloaderManifest.find(root, "fake").orElseThrow(),
+				() -> new String[] { bmsRoot.toString() }, "test")) {
+			SongData first = song("first");
+			SongData second = song("second");
+			service.submit(DownloadRequest.of(first, null));
+			var result = service.submitAll(List.of(first, second, second, new SongData()), null);
+			check(result.equals(new SongDownloadService.BatchResult(1, 1, 1)),
+					"only missing charts are requested, once each: " + result);
+			check(service.getStatusText(null).equals("waiting: first (+1)"), service.getStatusText(null));
+			check(service.getStatusText(second).startsWith("waiting: second (+1)"), service.getStatusText(second));
+			SongData longTitle = song("長".repeat(18) + "い");
+			service.submit(DownloadRequest.of(longTitle, null));
+			check(service.getStatusText(longTitle).equals("waiting: " + "長".repeat(18) + "... (+2) [next replay key: cancel]"),
+					"a long title does not push the hint away: " + service.getStatusText(longTitle));
+			service.cancel(null);
+			service.cancel(first);
+			check(!service.isActive(first) && service.isActive(second), "a waiting request is removed on its own");
+			check(awaitFailed(service).error().code == DownloaderException.CANCELLED && !service.isFailed(first),
+					"cancelling a waiting request is not a failure");
+		}
+	}
+
+	private static SongData song(String title) {
+		SongData song = new SongData();
+		song.setTitle(title);
+		song.setMd5(String.format("%032x", ++counter));
+		return song;
+	}
+
 	private static void unsupportedProtocolDisables() throws Exception {
 		Path root = Files.createDirectories(temp.resolve("protocol/tools"));
 		writeManifest(root.resolve("future"), "[2]", fakeCommand());
@@ -131,6 +188,8 @@ public final class SongDownloadServiceTest {
 			check(!service.isAvailable(), "unsupported protocol disables the downloader");
 			check(service.submit(request("ok", null)) == SongDownloadService.SubmitResult.UNAVAILABLE,
 					"disabled downloader rejects requests");
+			String disabled = SongDownloadService.unavailableMessage("future", service, null);
+			check(disabled.contains("not compatible"), "an unsupported protocol is explained: " + disabled);
 		} finally {
 			service.close();
 		}
@@ -163,6 +222,15 @@ public final class SongDownloadServiceTest {
 			invalid.start();
 			awaitEvent(invalid, e -> e instanceof SongDownloadService.Notice n && n.error(), 5000);
 			check(!invalid.isAvailable(), "null initialize result disables the downloader");
+		}
+		writeManifest(root.resolve("refusing"), "[1]", fakeCommand("init-refuse"));
+		try (SongDownloadService refusing = new SongDownloadService(DownloaderManifest.find(root, "refusing").orElseThrow(),
+				() -> new String[] { bmsRoot.toString() }, "test")) {
+			refusing.start();
+			awaitEvent(refusing, e -> e instanceof SongDownloadService.Notice n && n.error(), 5000);
+			String refused = SongDownloadService.unavailableMessage("refusing", refusing, null);
+			check(refused.contains("refused to start") && refused.contains("settings"),
+					"restarting alone does not help when initialize is refused: " + refused);
 		}
 	}
 
@@ -228,6 +296,9 @@ public final class SongDownloadServiceTest {
 			check(done instanceof SongDownloadService.Completed c
 					&& c.folders().equals(List.of(bmsRoot.resolve("[artist]song").toString())),
 					"completed download registers the chart folder: " + done);
+			check(service.submit(ok) == SongDownloadService.SubmitResult.ALREADY_QUEUED,
+					"a completed chart is not requested again before it is registered");
+			service.registered(((SongDownloadService.Completed) done).request());
 
 			// 要求によらない配置の通知: 楽曲ルート内の譜面のフォルダだけを登録する
 			Path added = chart(bmsRoot.resolve("added by gui"), "g.bms");
@@ -245,7 +316,7 @@ public final class SongDownloadServiceTest {
 			DownloadRequest hang = new DownloadRequest(null, md5(hangChart), "hang", null, null, json(hangChart), null, null, null, null);
 			check(service.submit(hang) == SongDownloadService.SubmitResult.QUEUED, "hang request queued");
 			check(service.submit(hang) == SongDownloadService.SubmitResult.ALREADY_QUEUED, "duplicate request is not sent");
-			check(service.getStatusText() != null, "status is shown while a request is pending");
+			check(service.getStatusText(null) != null, "status is shown while a request is pending");
 
 			// 失敗: ダウンローダーのエラーと fallbackUrl
 			DownloadRequest notFound = request("notfound", null);
@@ -255,6 +326,13 @@ public final class SongDownloadServiceTest {
 			SongData song = new SongData();
 			song.setMd5(notFound.md5);
 			check("https://example.com/song".equals(service.getFallbackUrl(song)), "fallback URL is remembered");
+			check(service.isFailed(song) && !service.isActive(song), "a failed chart is remembered as failed");
+			check(SongDownloadService.openDownloadSite(service, song, "https://example.com/song"::equals)
+					.equals(SongDownloadService.DOWNLOAD_SITE_OPENED),
+					"the remembered fallback URL counts as a download site");
+			SongData noHash = new SongData();
+			String hashless = SongDownloadService.unavailableMessage("fake", service, noHash);
+			check(hashless.contains("no hash"), hashless);
 
 			// 拒否: ハッシュ不一致
 			Path other = chart(bmsRoot.resolve("mismatch"), "b.bms");
@@ -297,8 +375,16 @@ public final class SongDownloadServiceTest {
 			Thread.sleep(300);
 			SongData slowSong = new SongData();
 			slowSong.setMd5(slow.md5);
+			String selected = service.getStatusText(slowSong);
+			check(selected.startsWith("downloading: slow") && selected.contains("(+1)") && selected.contains("cancel"),
+					"the selected chart comes first in the status: " + selected);
+			check(!service.getStatusText(new SongData()).contains("cancel"), "no cancel hint for another chart");
 			service.cancel(slowSong);
 			check(awaitFailed(service).error().code == DownloaderException.CANCELLED, "cancel reaches the downloader");
+			check(!service.isFailed(slowSong) && !service.isActive(slowSong), "a cancelled chart is not a failed chart");
+			SongData hangSong = new SongData();
+			hangSong.setMd5(hang.md5);
+			check(service.isActive(hangSong), "cancelling one chart keeps the others");
 
 			// 異常終了: 応答待ちは失敗し、再起動後は処理を続ける
 			service.submit(request("crash", null));

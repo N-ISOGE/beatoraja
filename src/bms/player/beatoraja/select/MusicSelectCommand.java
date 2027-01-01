@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
+import bms.player.beatoraja.download.SongDownloadService;
 import bms.player.beatoraja.select.bar.*;
 import bms.player.beatoraja.song.SongData;
 import bms.player.beatoraja.skin.property.EventFactory.EventType;
@@ -83,13 +84,11 @@ public enum MusicSelectCommand {
 		}
 	}),
 	/**
-	 * 選択中の未所持楽曲を外部ダウンローダーへ要求する。ダウンローダーを使えなければ配布サイトを開く
+	 * 選択中の未所持楽曲を外部ダウンローダーへ要求する。ダウンローダーを使えなければ配布サイトを開く。
+	 * コースなら不足している楽曲だけをまとめて要求し、配布サイトは開かない
 	 */
 	DOWNLOAD_SONG(selector -> {
 		Bar current = selector.getBarManager().getSelected();
-		if (!(current instanceof SongBar songBar) || songBar.getSongData() == null) {
-			return;
-		}
 		String tableUrl = null;
 		for (DirectoryBar d : selector.getBarManager().getDirectory()) {
 			if (d instanceof TableBar table) {
@@ -97,8 +96,39 @@ public enum MusicSelectCommand {
 				break;
 			}
 		}
-		if (!selector.main.requestSongDownload(songBar.getSongData(), tableUrl)) {
-			selector.executeEvent(EventType.open_download_site);
+		if (current instanceof GradeBar course && course.getSongDatas() != null) {
+			List<SongData> missing = Arrays.stream(course.getSongDatas())
+					.filter(song -> song != null && song.getPath() == null).toList();
+			if (!missing.isEmpty()) {
+				selector.main.requestCourseDownload(missing, tableUrl);
+			}
+		} else if (current instanceof SongBar songBar && songBar.getSongData() != null) {
+			selector.main.requestSongDownload(songBar.getSongData(), tableUrl);
+		}
+	}),
+	/**
+	 * 未所持の楽曲・コースのダウンロードが処理中なら取り消す。楽曲の直近の要求が失敗していれば配布サイトを開く。
+	 * 今は NEXT_REPLAY と同じキーから呼ぶ。別のキーに割り当てられるよう、独立したコマンドにしている
+	 */
+	DOWNLOAD_ACTION(selector -> {
+		final SongDownloadService download = selector.main.getSongDownloadService();
+		if (download == null) {
+			return;
+		}
+		Bar current = selector.getBarManager().getSelected();
+		if (current instanceof GradeBar course && course.getSongDatas() != null) {
+			Arrays.stream(course.getSongDatas()).forEach(download::cancel);
+		} else if (current instanceof SongBar songBar && songBar.getSongData() != null) {
+			final SongData song = songBar.getSongData();
+			if (download.isActive(song)) {
+				download.cancel(song);
+			} else if (download.isFailed(song)) {
+				if (SongDownloadService.hasDownloadSite(download, song)) {
+					selector.executeEvent(EventType.open_download_site);
+				} else {
+					selector.main.getMessageRenderer().addMessage(SongDownloadService.NO_DOWNLOAD_SITE, 5000, Color.YELLOW, 1);
+				}
+			}
 		}
 	}),
 	/**
