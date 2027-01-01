@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.IntArray;
 import bms.player.beatoraja.skin.FontRenderRetirement.FontResourceDisposer;
 import java.util.HashMap;
 import java.util.Map;
@@ -45,7 +46,11 @@ final class FontSession {
      * only refill the same amount, so it stays.
      */
     private boolean startedOnEmptyAtlas;
-    private final int fallbackPageOffset;
+    /**
+     * 主・代替それぞれのページ番号 → フォントの領域番号。領域は後ろに足すだけなので、一度渡した番号は変わらない。
+     * Main and fallback page number -> region number in the font. Regions are only appended, so a number once given never changes.
+     */
+    private final IntArray mainSlots = new IntArray(), fallbackSlots = new IntArray();
     private final Array<TextureRegion> fallbackRegions = new Array<>();
     private static long nextGeneration;
     private final long generation = ++nextGeneration;
@@ -58,7 +63,7 @@ final class FontSession {
         this.packer = packer;
         this.fallbackAtlas = fallbackAtlas;
         this.startedOnEmptyAtlas = fallbackAtlas.isEmpty();
-        fallbackPageOffset = font.getRegions().size;
+        for (int i = 0; i < font.getRegions().size; i++) mainSlots.add(i);
     }
 
     void setFont(BitmapFont font) {
@@ -107,12 +112,17 @@ final class FontSession {
                 try { transparent.setColor(0); transparent.fill(); packer.pack("empty-font-page", transparent); }
                 finally { transparent.dispose(); }
             }
-            generated = generator.generateFont(parameter);
+            MainFontData data = new MainFontData();
+            generated = generator.generateFont(parameter, data);
             if (bms.player.beatoraja.DrawDiagnostics.enabled()) {
                 for (PixmapPacker.Page page : packer.getPages()) bms.player.beatoraja.DrawDiagnostics.label(page.getTexture(), "font page");
             }
             acquired = FallbackAtlas.acquire(parameter, previous != null ? previous.fallbackAtlas : null);
-            return new FontSession(parameter, generated, packer, acquired);
+            data.session = new FontSession(parameter, generated, packer, acquired);
+            // libGDX には主ページだけの一覧を渡す。代替ページが混ざると、増えた主ページを加えなくなる。
+            // Give libGDX a list of main pages only; with fallback pages in it, libGDX would not add a new main page.
+            data.regions = new Array<>(generated.getRegions());
+            return data.session;
         } catch (RuntimeException e) {
             parameter.packer = previousPacker;
             try {
@@ -232,11 +242,12 @@ final class FontSession {
         startedOnEmptyAtlas = fallbackAtlas.isEmpty();
         fallbackRegions.clear();
         if (font != null) {
-            font.getRegions().truncate(fallbackPageOffset);
+            // 番号は残し、新しい代替ページが入るまで主ページを指す。 / Keep the numbers; they show a main page until a fresh one takes the place.
+            for (int i = 0; i < fallbackSlots.size; i++) font.getRegions().set(fallbackSlots.get(i), font.getRegion());
             for (BitmapFont.Glyph[] glyphPage : font.getData().glyphs) {
                 if (glyphPage == null) continue;
                 for (int i = 0; i < glyphPage.length; i++) {
-                    if (glyphPage[i] != null && glyphPage[i].page >= fallbackPageOffset) glyphPage[i] = null;
+                    if (glyphPage[i] != null && isFallbackPage(glyphPage[i].page)) glyphPage[i] = null;
                 }
             }
         }
@@ -244,14 +255,43 @@ final class FontSession {
     }
 
     /** 代替ページ上のグリフか。 / Whether the glyph lives on a fallback page. */
-    boolean isFallbackPage(int page) { return page >= fallbackPageOffset; }
+    boolean isFallbackPage(int page) { return fallbackSlots.contains(page); }
     static void invalidateSharedAtlases() { FallbackAtlas.invalidateAll(); SystemFallbackAtlas.invalidateAll(); }
 
+    /** 増分生成で作った主グリフの番号を、フォントの領域番号に直す。 / Turns the page number of incrementally generated main glyphs into the font's region number. */
+    private static final class MainFontData extends FreeTypeFontGenerator.FreeTypeBitmapFontData {
+        private FontSession session;
+
+        @Override
+        public BitmapFont.Glyph getGlyph(char ch) {
+            BitmapFont.Glyph[] table = ((BitmapFont.BitmapFontData) this).glyphs[ch / 512];
+            BitmapFont.Glyph known = table != null ? table[ch % 512] : null;
+            if (known != null) return known;
+            BitmapFont.Glyph created = super.getGlyph(ch);
+            if (session != null && created != null && created != missingGlyph) created.page = session.mainSlot(created.page, regions);
+            return created;
+        }
+    }
+
+    private int mainSlot(int page, Array<TextureRegion> mainRegions) {
+        while (mainSlots.size <= page) {
+            font.getRegions().add(mainRegions.get(mainSlots.size));
+            mainSlots.add(font.getRegions().size - 1);
+        }
+        return mainSlots.get(page);
+    }
+
     private void updateFallbackRegions() {
+        int known = fallbackRegions.size;
         fallbackAtlas.packer.updateTextureRegions(fallbackRegions, parameter.minFilter, parameter.magFilter,
                 parameter.genMipMaps);
-        for (int i = font.getRegions().size - fallbackPageOffset; i < fallbackRegions.size; i++) {
-            font.getRegions().add(fallbackRegions.get(i));
+        for (int i = known; i < fallbackRegions.size; i++) {
+            if (i < fallbackSlots.size) {
+                font.getRegions().set(fallbackSlots.get(i), fallbackRegions.get(i));
+            } else {
+                fallbackSlots.add(font.getRegions().size);
+                font.getRegions().add(fallbackRegions.get(i));
+            }
         }
     }
 
@@ -288,7 +328,7 @@ final class FontSession {
             updateFallbackRegions();
 
             BitmapFont.Glyph glyph = copyGlyph(raster.glyph, mappedCodePoint);
-            glyph.page = fallbackPageOffset + page;
+            glyph.page = fallbackSlots.get(page);
             glyph.srcX = packed.getX();
             glyph.srcY = packed.getY();
             font.getData().setGlyphRegion(glyph, font.getRegion(glyph.page));
@@ -332,7 +372,7 @@ final class FontSession {
             glyph.xoffset = 0;
             glyph.yoffset = -height;
             glyph.xadvance = width + Math.max(1, stroke);
-            glyph.page = fallbackPageOffset + page;
+            glyph.page = fallbackSlots.get(page);
             font.getData().setGlyphRegion(glyph, font.getRegion(glyph.page));
             return glyph;
         } finally {

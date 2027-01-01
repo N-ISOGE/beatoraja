@@ -198,7 +198,7 @@ public final class FontLifetimeTest {
         boolean fail;
         CountingFont last;
         ControlledGenerator(String path) { super(new FileHandle(path)); }
-        @Override public BitmapFont generateFont(FreeTypeFontParameter p) {
+        @Override public BitmapFont generateFont(FreeTypeFontParameter p, FreeTypeBitmapFontData data) {
             if (fail) throw new GdxRuntimeException("injected preparation failure");
             last = new CountingFont();
             return last;
