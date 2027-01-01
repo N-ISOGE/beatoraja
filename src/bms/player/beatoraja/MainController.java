@@ -993,11 +993,12 @@ public final class MainController {
 	}
 
 	private String cancelHint() {
-		return DownloadText.get("DOWNLOAD_HINT_CANCEL", selectKeys().getKeyNumber(MusicSelectKey.NEXT_REPLAY));
+		return DownloadText.get("DOWNLOAD_HINT_CANCEL", downloadKeyNumber());
 	}
 
-	private MusicSelectKeyProperty selectKeys() {
-		return MusicSelectKeyProperty.values[player.getMusicselectinput()];
+	/** 取り消しと、失敗後に配布サイトを開く操作に使う鍵盤の番号 */
+	private int downloadKeyNumber() {
+		return MusicSelectKeyProperty.values[player.getMusicselectinput()].getKeyNumber(MusicSelectKey.NEXT_REPLAY);
 	}
 
 	/**
@@ -1083,10 +1084,7 @@ public final class MainController {
 			}
 		}
 		if (retryable) {
-			String siteKey = config.getDownloadSiteKey();
-			drawDownloadMessage(siteKey.isEmpty() ? DownloadText.get("DOWNLOAD_HINT_RETRY")
-					: DownloadText.get("DOWNLOAD_HINT_RETRY_SITE", selectKeys().getKeyNumber(MusicSelectKey.valueOf(siteKey))),
-					8000, Color.YELLOW);
+			drawDownloadMessage(DownloadText.get("DOWNLOAD_HINT_RETRY_SITE", downloadKeyNumber()), 8000, Color.YELLOW);
 		}
 		// メッセージのフォントは作成時の文字だけを持つため、文言が変わったら作り直す（1秒に1回まで）
 		String status = config.isDownloadMessages() && current == selector

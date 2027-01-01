@@ -62,7 +62,7 @@ public final class SongDownloadServiceTest {
 				check(text.contains(argument) == en.getString(key).contains(argument), "arguments of " + key);
 			new java.text.MessageFormat(text);
 		}
-		check(count > 30, "download rows: " + count);
+		check(count > 20, "download rows: " + count);
 		java.util.Locale.setDefault(java.util.Locale.JAPAN);
 		check(DownloadText.get("DOWNLOAD_WAITING", "{0}'s").equals("順番待ち: {0}'s"), "titles are not parsed as a format");
 		java.util.Locale.setDefault(java.util.Locale.FRANCE);
@@ -190,10 +190,6 @@ public final class SongDownloadServiceTest {
 					"only missing charts are requested, once each: " + result);
 			check(service.getStatusText(null, "[cancel]").equals("Waiting: first (+1)"), service.getStatusText(null, "[cancel]"));
 			check(service.getStatusText(second, null).equals("Waiting: second (+1)"), service.getStatusText(second, null));
-			check(service.getStatus(first) == SongDownloadService.ChartStatus.WAITING
-					&& service.getStatus(new SongData()) == SongDownloadService.ChartStatus.IDLE
-					&& service.getStatus(null) == SongDownloadService.ChartStatus.IDLE
-					&& service.getRequestCount() == 2 && service.getProgress(first) == -1, "state of waiting requests");
 			SongData longTitle = song("長".repeat(18) + "い");
 			service.submit(DownloadRequest.of(longTitle, null));
 			String status = service.getStatusText(longTitle, "[key 6: cancel]");
@@ -222,8 +218,7 @@ public final class SongDownloadServiceTest {
 		try {
 			service.start();
 			awaitEvent(service, e -> e instanceof SongDownloadService.Notice n && n.error(), 10_000);
-			check(!service.isAvailable() && service.getStatus(null) == SongDownloadService.ChartStatus.UNAVAILABLE,
-					"unsupported protocol disables the downloader");
+			check(!service.isAvailable(), "unsupported protocol disables the downloader");
 			check(service.submit(request("ok", null)) == SongDownloadService.SubmitResult.UNAVAILABLE,
 					"disabled downloader rejects requests");
 			String disabled = SongDownloadService.unavailableMessage("future", service, null);
@@ -338,11 +333,7 @@ public final class SongDownloadServiceTest {
 					"completed download registers the chart folder: " + done);
 			check(service.submit(ok) == SongDownloadService.SubmitResult.ALREADY_QUEUED,
 					"a completed chart is not requested again before it is registered");
-			SongData okSong = new SongData();
-			okSong.setMd5(ok.md5);
-			check(service.getStatus(okSong) == SongDownloadService.ChartStatus.REGISTERING, "waiting for the song database");
 			service.registered(((SongDownloadService.Completed) done).request());
-			check(service.getStatus(okSong) == SongDownloadService.ChartStatus.IDLE, "registered");
 
 			// 要求によらない配置の通知: 楽曲ルート内の譜面のフォルダだけを登録する
 			Path added = chart(bmsRoot.resolve("added by gui"), "g.bms");
@@ -370,8 +361,7 @@ public final class SongDownloadServiceTest {
 			SongData song = new SongData();
 			song.setMd5(notFound.md5);
 			check("https://example.com/song".equals(service.getFallbackUrl(song)), "fallback URL is remembered");
-			check(service.isFailed(song) && !service.isActive(song)
-					&& service.getStatus(song) == SongDownloadService.ChartStatus.FAILED, "a failed chart is remembered as failed");
+			check(service.isFailed(song) && !service.isActive(song), "a failed chart is remembered as failed");
 			check(service.errorText(failed.error()).equals("not found"), "the downloader's own message is shown as sent");
 			check(SongDownloadService.openDownloadSite(service, song, "https://example.com/song"::equals)
 					.equals(SongDownloadService.DOWNLOAD_SITE_OPENED),
@@ -422,10 +412,8 @@ public final class SongDownloadServiceTest {
 			SongData slowSong = new SongData();
 			slowSong.setMd5(slow.md5);
 			String selected = service.getStatusText(slowSong, "[cancel]");
-			check(selected.equals("Downloading: slow (+1) [cancel] 1MB / 4MB"),
+			check(selected.equals("Downloading: slow (+1) [cancel]"),
 					"the selected chart comes first in the status: " + selected);
-			check(service.getProgress(slowSong) == 25
-					&& service.getStatus(slowSong) == SongDownloadService.ChartStatus.DOWNLOADING, "progress for the skin");
 			check(!service.getStatusText(new SongData(), "[cancel]").contains("cancel"), "no cancel hint for another chart");
 			service.cancel(slowSong);
 			check(awaitFailed(service).error().code == DownloaderException.CANCELLED, "cancel reaches the downloader");

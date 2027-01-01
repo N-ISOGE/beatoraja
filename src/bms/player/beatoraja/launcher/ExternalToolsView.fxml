@@ -19,9 +19,6 @@
         </HBox>
         <Label fx:id="downloadStatus" wrapText="true"/>
         <CheckBox fx:id="downloadMessages" text="%DOWNLOAD_MESSAGES"/>
-        <HBox alignment="CENTER_LEFT" spacing="8">
-            <Label text="%DOWNLOAD_SITE_KEY"/><ComboBox fx:id="downloadSiteKey" prefWidth="285"/>
-        </HBox>
         <Separator/>
         <Label text="%TOOL_PREVIEW" style="-fx-font-weight: bold;"/>
         <HBox alignment="CENTER_LEFT" spacing="8">

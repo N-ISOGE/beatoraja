@@ -106,9 +106,10 @@ public enum MusicSelectCommand {
 		}
 	}),
 	/**
-	 * 未所持の楽曲・コースのダウンロードが処理中なら取り消す。NEXT_REPLAY と同じキーから呼ぶ
+	 * 未所持の楽曲・コースのダウンロードが処理中なら取り消す。楽曲の直近の要求が失敗していれば配布サイトを開く。
+	 * 今は NEXT_REPLAY と同じキーから呼ぶ。別のキーに割り当てられるよう、独立したコマンドにしている
 	 */
-	CANCEL_DOWNLOAD(selector -> {
+	DOWNLOAD_ACTION(selector -> {
 		final SongDownloadService download = selector.main.getSongDownloadService();
 		if (download == null) {
 			return;
@@ -117,7 +118,12 @@ public enum MusicSelectCommand {
 		if (current instanceof GradeBar course && course.getSongDatas() != null) {
 			Arrays.stream(course.getSongDatas()).forEach(download::cancel);
 		} else if (current instanceof SongBar songBar && songBar.getSongData() != null) {
-			download.cancel(songBar.getSongData());
+			final SongData song = songBar.getSongData();
+			if (download.isActive(song)) {
+				download.cancel(song);
+			} else if (download.isFailed(song)) {
+				selector.main.openDownloadSite(song);
+			}
 		}
 	}),
 	/**

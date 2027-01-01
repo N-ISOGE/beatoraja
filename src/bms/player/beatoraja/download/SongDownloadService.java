@@ -91,11 +91,6 @@ public final class SongDownloadService implements AutoCloseable {
 	public record BatchResult(int requested, int active, int rejected) {
 	}
 
-	/** スキンへ渡す譜面の状態。順番（ordinal）がスキンから見える値なので、並べ替えない */
-	public enum ChartStatus {
-		IDLE, WAITING, DOWNLOADING, CANCELLING, REGISTERING, FAILED, UNAVAILABLE
-	}
-
 	private enum State {
 		STARTING, READY, RESTARTING, DISABLED, CLOSED
 	}
@@ -330,34 +325,6 @@ public final class SongDownloadService implements AutoCloseable {
 				.orElseGet(() -> running.isEmpty() ? waiting.peekFirst() : running.values().iterator().next());
 	}
 
-	private static ChartStatus statusOf(Job job) {
-		return job.cancelling ? ChartStatus.CANCELLING : job.callId < 0 ? ChartStatus.WAITING : ChartStatus.DOWNLOADING;
-	}
-
-	/** 譜面の状態 */
-	public synchronized ChartStatus getStatus(SongData song) {
-		Job job = shownJob(song);
-		if (job != null && job.request.isSameChart(song)) {
-			return statusOf(job);
-		}
-		if (registering.stream().anyMatch(r -> r.isSameChart(song))) {
-			return ChartStatus.REGISTERING;
-		}
-		return !isAvailable() ? ChartStatus.UNAVAILABLE : isFailed(song) ? ChartStatus.FAILED : ChartStatus.IDLE;
-	}
-
-	/** {@link #getStatusText} が示す要求の進捗（0～100）。全体の大きさが分からなければ -1 */
-	public synchronized int getProgress(SongData selected) {
-		Job job = shownJob(selected);
-		return job == null || job.receivedBytes < 0 || job.totalBytes <= 0 ? -1
-				: (int) Math.min(100, 100.0 * job.receivedBytes / job.totalBytes);
-	}
-
-	/** 処理中と順番待ちの要求数 */
-	public synchronized int getRequestCount() {
-		return running.size() + waiting.size();
-	}
-
 	/**
 	 * 画面に表示する進捗。処理中の要求がなければ null。
 	 *
@@ -369,12 +336,9 @@ public final class SongDownloadService implements AutoCloseable {
 		if (job == null) {
 			return null;
 		}
-		StringBuilder sb = new StringBuilder(DownloadText.get(switch (statusOf(job)) {
-		case CANCELLING -> "DOWNLOAD_CANCELLING";
-		case WAITING -> "DOWNLOAD_WAITING";
-		default -> "DOWNLOAD_RUNNING";
-		}, shorten(job.request.displayName())));
-		int others = getRequestCount() - 1;
+		StringBuilder sb = new StringBuilder(DownloadText.get(job.cancelling ? "DOWNLOAD_CANCELLING"
+				: job.callId < 0 ? "DOWNLOAD_WAITING" : "DOWNLOAD_RUNNING", shorten(job.request.displayName())));
+		int others = running.size() + waiting.size() - 1;
 		if (others > 0) {
 			sb.append(" (+").append(others).append(")");
 		}

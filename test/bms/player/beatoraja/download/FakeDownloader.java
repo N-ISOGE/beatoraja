@@ -83,11 +83,7 @@ public final class FakeDownloader {
 						"{\"fallbackUrl\":\"https://example.com/song\"}"));
 				case "crash" -> System.exit(3);
 				case "garbage" -> out.println("this is not json");
-				case "slow" -> {
-					slowId = id;
-					out.println("{\"jsonrpc\":\"2.0\",\"method\":\"download/progress\",\"params\":{\"id\":" + id
-							+ ",\"receivedBytes\":1048576,\"totalBytes\":4194304}}");
-				}
+				case "slow" -> slowId = id;
 				case "hang" -> {
 					// 応答しない
 				}
