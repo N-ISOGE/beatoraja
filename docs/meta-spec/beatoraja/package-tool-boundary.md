@@ -3,9 +3,9 @@
 [← 목차](../README.md)
 
 상태: **제안. 채택된 항목은 없다.**
-기준: beatoraja dev `b385d711`, [chick-pkg](https://github.com/N-ISOGE/chick-pkg) main `0f97dbde`의 공개 명세. 둘 다 실행하지 않았다.
+기준: beatoraja 0.9.0(`8223d817`), [chick-pkg](https://github.com/N-ISOGE/chick-pkg) main `0f97dbde`의 공개 명세. 둘 다 실행하지 않았다.
 
-곡 묶음을 받고 갱신하는 도구는 구동기와 몇 곳에서 만난다. 여기서는 도구의 설계를 정하지 않고, **구동기가 무엇을 어떻게 보는지**만 모은다. 기준은 beatoraja의 플러그인 구현과 [통신 규약 v1](https://github.com/exch-bms2/beatoraja/blob/b385d711/docs/song-downloader-protocol-ja.md)이다.
+곡 묶음을 받고 갱신하는 도구는 구동기와 몇 곳에서 만난다. 여기서는 도구의 설계를 정하지 않고, **구동기가 무엇을 어떻게 보는지**만 모은다. 기준은 beatoraja의 플러그인 구현과 [통신 규약 v1](https://github.com/exch-bms2/beatoraja/blob/8223d817/docs/song-downloader-protocol-ja.md)이다.
 
 | 도구에서 하는 일 | 구동기에서 보이는 것 | 자세한 곳 |
 |---|---|---|

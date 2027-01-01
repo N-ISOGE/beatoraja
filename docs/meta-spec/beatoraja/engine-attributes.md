@@ -3,7 +3,7 @@
 [← 목차](../README.md)
 
 상태: **제안. 채택된 항목은 없다.**
-기준: beatoraja dev `b385d711`
+기준: beatoraja 0.9.0(`8223d817`)
 
 [속성을 찾는 방법](../method/attribute-discovery.md)을 판정 규칙에 적용한 결과다.
 
@@ -90,7 +90,7 @@ long_note:
 sustained_gauge: not_applicable                      # R11
 known_differences:                                   # R19
   - "#STOP의 소수를 버리지 않는다"
-evidence: { commit: b385d711, method: source_reading }
+evidence: { commit: 8223d817, method: source_reading }
 ```
 
 적어 보니 드러난 것:

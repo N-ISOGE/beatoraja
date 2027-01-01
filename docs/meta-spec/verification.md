@@ -2,7 +2,8 @@
 
 [← 목차](README.md)
 
-- 기준: beatoraja dev `b385d711822714b0442a382e77930aa5b65153dc` (모든 줄 번호), master `8223d817`
+- 기준: beatoraja 0.9.0 `8223d81755b929438257edcc008d662747d85fbe` (모든 줄 번호)
+- 처음에는 dev `b385d711`을 읽고 썼다. 그 근거를 0.9.0의 코드에서 다시 찾아 옮겼고, 0.9.0에 없는 동작은 빼거나 고쳤다.
 - 한 일: 코드, 문서, 시험 파일 읽기와 숫자 계산. 대조는 모두 작성자가 직접 한 **자체 검토**다.
 - 하지 않은 일: 게임 실행, 기존 시험 실행, 코드 수정
 
@@ -15,31 +16,31 @@
 | 문서 | 저장소 문서에 적힌 내용이다 |
 | 미확인 | 알아내지 못했거나 실행이 필요하다 |
 
-경로는 `J` = `src/bms/player/beatoraja/play/judge/`, `P` = `src/bms/player/beatoraja/play/`, `T` = `test/bms/player/beatoraja/play/` 로 줄였다.
+경로는 `P` = `src/bms/player/beatoraja/play/`, `T` = `test/bms/player/beatoraja/play/` 로 줄였다.
 
 ## 1. 핵심 주장
 
 | # | 주장 | 근거 | 수준 |
 |---|---|---|---|
-| 1 | 고를 수 있는 규칙은 6개(lr2, pulsus, raindrop, bemuse, angolmois, beatoraja)이고 nanasi는 없다 | `P SecondaryScoringRule.java:7-12` | 코드 |
-| 2 | nanasi 1552는 측정 대상이다. 판정 폭은 아직 모르고, 결과를 채점에 넣지 않았다 | `docs/nanasi-1552-measurement.md:29`, `docs/judge-sweep-measurement.md:3, 54` | 문서, 시험 `T judge/Nanasi1552ComparisonTest` |
-| 3 | 규칙별 차이를 모은 문서는 저장소에 없다 | `docs/` 전체 이름 목록과 `Angolmois`·`Pulsus`·`判定方式` 검색. 관련 문서는 LR2 시험 README, 측정 문서 2개, 게이지 기록 문서뿐 | 문서 |
-| 4 | beatoraja 7키 RANK 2의 BD는 늦은 210, 이른 165 | `J JudgeProperty.java:23, 250, 270-309` 식으로 계산 | 코드. 폭 시험은 `T judge/KeyboardJudgeCompatibilityTest.java:239` |
-| 5 | LR2는 RANK 4와 DEFEXRANK를 쓰지 않는다 | `J LunaticRave2Rules.java:19`, `P BMSPlayerRule.java:44-49` | 시험 `T judge/LunaticRave2ComparisonTest.java:209-215, 247-263` |
-| 6 | LR2는 한 입력의 BAD가 다음 노트로 이어진다 | `J LunaticRave2JudgeManager.java:294-298` | 시험 `T judge/LunaticRave2LongNoteComparisonTest.java:118` |
-| 7 | LR2는 풀콤보면 게이지 미달이어도 FULL COMBO | `J LunaticRave2JudgeManager.java:109-114` | 시험 `T judge/SecondaryJudgingTest.java:67` |
-| 8 | Angolmois는 위치로 재고 STOP 중에는 거리가 늘지 않는다 | `J AngolmoisEngine.java:105-120, 134-137, 206` | 코드. STOP이 든 C 대조 시험은 있으나(`T judge/AngolmoisComparisonTest.java:84-88`) "STOP 중 늦게 누르기"를 따로 보지는 않는다 |
-| 9 | Angolmois 판정·점수·게이지는 추출한 C 코드와 프레임마다 비교된다 | `T judge/AngolmoisComparisonTest.java:183-212` | 시험 |
-| 10 | Pulsus HARD는 0이 되어도 끝나지 않고 회복한다 | `J PulsusGrooveGauge.java:91-95` | 시험 `T judge/PulsusComparisonTest.java:197, 241-253` |
-| 11 | Pulsus LN은 점수에서 2개, 게이지에서 1개 | `J JudgeManager.java:77-87`, `J PulsusGrooveGauge.java:46-62` | 시험 `T judge/PulsusComparisonTest.java:135-137, 167-172` |
-| 12 | 보조 Pulsus는 7키 밖에서 다른 계산을 한다 | `J SecondaryJudging.java:82-88` | 코드. 7키 밖 시험은 찾지 못함 |
-| 13 | HCN은 200 ms를 넘을 때마다, 갱신 한 번에 최대 한 번 | `J JudgeManager.java:268-286` | 코드 |
-| 14 | 주 규칙은 시작 전에 확정되고 대체 이유가 남는다 | `P PrimaryScoringSelection.java:13-14, 82-126` | 시험 `T PrimaryScoringTest.java:82-88` |
-| 15 | 옛 리플레이와 판 번호가 다른 리플레이는 beatoraja로 재생 | `P PrimaryScoringSelection.java:38-43` | 시험 `T PrimaryScoringTest.java:110-117` |
-| 16 | IR에는 beatoraja 결과만 보낸다 | `result/MusicResult.java:307, 325-343` | 코드 |
-| 17 | 점수 DB에는 규칙 판 번호가 없다 | `src`와 `test`에서 `ruleversion`, `rule_version`, `engineversion` 검색. 리플레이에서만 나옴. 최고 기록 표의 열 정의도 모두 읽음(`score/ScoreDatabaseAccessor.java:72-100`) | 코드 |
-| 18 | master와 dev의 판정 폭·게이지 숫자·노트 선택이 같다 | 두 판의 JudgeProperty, GaugeProperty, GrooveGauge, JudgeManager, LunaticRave2Rules·JudgeManager, AngolmoisEngine·Chart, PulsusNoteRules·GrooveGauge를 `git diff`로 비교 | 코드 |
-| 19 | `#DEFEXRANK 100`은 RANK 2와 같다 | `P BMSPlayerRule.java:132` | 시험 `T judge/LunaticRave2ComparisonTest.java:258-262`(표준 규칙이 RANK 2처럼 18 ms에 GR) |
+| 1 | 고를 수 있는 규칙은 6개(lr2, pulsus, raindrop, bemuse, angolmois, beatoraja)이고 nanasi는 없다 | `P SecondaryScoringRule.java:5-10` | 코드 |
+| 2 | nanasi 1552는 측정 대상이다. 판정 폭은 아직 모르고, 결과를 채점에 넣지 않았다 | `docs/nanasi-1552-measurement.md:27` | 문서, 시험 `T Nanasi1552ComparisonTest` |
+| 3 | 규칙별 차이를 모은 문서는 저장소에 없다 | `docs/` 전체 이름 목록과 `Angolmois`·`Pulsus`·`判定方式` 검색. 관련 문서는 LR2 시험 README와 측정 문서뿐 | 문서 |
+| 4 | beatoraja 7키 RANK 2의 BD는 늦은 210, 이른 165 | `P JudgeProperty.java:23, 250, 270-309` 식으로 계산 | 코드. 폭 시험은 `T KeyboardJudgeCompatibilityTest.java:235` |
+| 5 | LR2는 RANK 4와 DEFEXRANK를 쓰지 않는다 | `P LunaticRave2Rules.java:17`, `P BMSPlayerRule.java:40-44` | 시험 `T LunaticRave2ComparisonTest.java:207-212, 245-259` |
+| 6 | LR2는 한 입력의 BAD가 다음 노트로 이어진다 | `P LunaticRave2JudgeManager.java:291-295` | 시험 `T LunaticRave2LongNoteComparisonTest.java:117` |
+| 7 | LR2는 풀콤보면 게이지 미달이어도 FULL COMBO | `P LunaticRave2JudgeManager.java:106-110` | 시험 `T SecondaryJudgingTest.java:64` |
+| 8 | Angolmois는 위치로 재고 STOP 중에는 거리가 늘지 않는다 | `P AngolmoisEngine.java:105-120, 134-137, 206` | 코드. STOP이 든 C 대조 시험은 있으나(`T AngolmoisComparisonTest.java:81-85`) "STOP 중 늦게 누르기"를 따로 보지는 않는다 |
+| 9 | Angolmois 판정·점수·게이지는 추출한 C 코드와 프레임마다 비교된다 | `T AngolmoisComparisonTest.java:180-208` | 시험 |
+| 10 | Pulsus HARD는 0이 되어도 끝나지 않고 회복한다 | `P PulsusGrooveGauge.java:90-93` | 시험 `T PulsusComparisonTest.java:194, 238-250` |
+| 11 | Pulsus LN은 점수에서 2개, 게이지에서 1개 | `P JudgeManager.java:73-82`, `P PulsusGrooveGauge.java:45-61` | 시험 `T PulsusComparisonTest.java:132-134, 164-169` |
+| 12 | 보조 Pulsus는 7키 밖에서 다른 계산을 한다 | `P SecondaryJudging.java:80-86` | 코드. 7키 밖 시험은 찾지 못함 |
+| 13 | HCN은 200 ms를 넘을 때마다, 갱신 한 번에 최대 한 번 | `P JudgeManager.java:266-284` | 코드 |
+| 14 | 주 규칙은 시작 전에 확정되고 대체 이유가 남는다 | `P PrimaryScoringSelection.java:10-11, 62-105` | 시험 `T PrimaryScoringTest.java:77-83` |
+| 15 | 옛 리플레이와 판 번호가 다른 리플레이는 beatoraja로 재생 | `P PrimaryScoringSelection.java:35-40` | 시험 `T PrimaryScoringTest.java:105-112` |
+| 16 | IR에는 beatoraja 결과만 보낸다 | `result/MusicResult.java:329, 347-364` | 코드 |
+| 17 | 점수 DB에는 규칙 판 번호가 없다 | `src`와 `test`에서 `ruleversion`, `rule_version`, `engineversion` 검색. 리플레이에서만 나옴. 최고 기록 표의 열 정의도 모두 읽음(`ScoreDatabaseAccessor.java:67-95`) | 코드 |
+| 18 | 0.9.0과 dev `b385d711`의 판정 폭·게이지 숫자·노트 선택이 같다 | 두 판의 JudgeProperty, GaugeProperty, GrooveGauge, JudgeManager, LunaticRave2Rules·JudgeManager, AngolmoisEngine·Chart, PulsusNoteRules·GrooveGauge를 `git diff`로 비교 | 코드 |
+| 19 | `#DEFEXRANK 100`은 RANK 2와 같다 | `P BMSPlayerRule.java:122` | 시험 `T LunaticRave2ComparisonTest.java:256-259`(표준 규칙이 RANK 2처럼 18 ms에 GR) |
 | 20 | STOP·BPM은 노트 시각에 미리 반영되고 `#SCROLL`은 시각에 영향이 없다 | jbms-parser 소스 `Section.java:299-317, 542-562` | 로컬 소스 사본(`9c990466`)을 읽음. 배포에 든 `lib/jbms-parser.jar`와 같은 판인지는 **미확인** |
 
 ### 다른 게임의 반례
@@ -58,35 +59,33 @@
 
 | # | 내용 | 위치 | 영향 |
 |---|---|---|---|
-| A | **7키 bmson에서 주 규칙 Pulsus를 고르면 예외가 날 수 있다.** 선택 검사에 bmson 조건이 없는데, 판정기를 만들 때 BMS에서만 채우는 값을 쓴다 | `P PrimaryScoringSelection.java:98-120`, `J AbstractJudgeManager.java:188-189`, `PlayerResource.java:306, 322`, `P BMSPlayer.java:279` | 플레이 화면으로 못 들어갈 가능성. 미확인 |
-| B | 레인 위 판정 범위 표시와 9키 놓친 노트 낙하는 규칙 전용 폭이 아니라 공통 표를 쓴다. LR2·Angolmois에서는 beatoraja 7키 폭이, Pulsus에서는 RANK와 무관한 폭이 보인다 | `P LaneRenderer.java:767, 922-934`, `J AbstractJudgeManager.java:283` | 표시만 다르고 판정은 맞다 |
-| C | Angolmois의 오차 표시 범위는 `#RANK`와 무관하게 14/47/83/143으로 고정. 실제 폭은 RANK에 따라 바뀐다 | `J AngolmoisEngine.java:9, 68` | 표시만. 시험은 "환산된 좌표"라고 설명한다(`T PrimaryScoringTest.java:66-67`) |
-| D | CN·HCN 끝의 늦은 BD 일부에 닿을 수 없다. 끝 표는 5키 250, 9키 283인데, 놓침 처리는 일반 노트 폭(5키 150, 9키 183)으로 먼저 끝난다(RANK 3) | `J JudgeProperty.java:14, 36`, `J JudgeManager.java:604-605, 644-645, 665-676` | 표에 적힌 폭과 실제가 다르다. 7·24키는 두 값이 같아 문제없음 |
-| E | `docs/gauge-progress.md:30`은 Pulsus의 게이지 진행을 기록하지 않는다고 하지만, 7키 밖의 보조 Pulsus는 표준 게이지를 써서 진행이 쌓인다. 다만 다음 램프를 고를 때는 규칙 이름으로 걸러 쓰지 않는다 | `J SecondaryJudging.java:85-87, 168`, `J GrooveGauge.java:18-21`, `score/NextClear.java:41, 72-74` | 합의안 1-1과 같은 뿌리 |
-| F | LR2 판정기 설명은 단곡 전용이라고 하지만 dev는 코스도 지원한다 | `J LunaticRave2JudgeManager.java:16`, `P CourseScoring.java:61-73` | 설명이 오래됨 |
-| G | HCN 간격의 주석은 ms인데 값 200000은 마이크로초다 | `J JudgeManager.java:28-30` | 주석만 |
-| H | LR2 시험 README는 주 규칙에서 EASY·NORMAL·HARD·HAZARD만 된다고 적지만, 보조에서는 ASSIST EASY·EX HARD도 바꿔서 실행한다는 말이 없다 | `test/resources/play/lunatic-rave2/README.md`, `J LunaticRave2GrooveGauge.java:49-55` | 설명 부족 |
+| A | **7키 bmson에서 주 규칙 Pulsus를 고르면 예외가 날 수 있다.** 선택 검사에 bmson 조건이 없는데, 판정기를 만들 때 BMS에서만 채우는 값을 쓴다 | `P PrimaryScoringSelection.java:78-100`, `P AbstractJudgeManager.java:165-166`, `PlayerResource.java:291, 307`, `P BMSPlayer.java:972` | 플레이 화면으로 못 들어갈 가능성. 미확인 |
+| B | 레인 위 판정 범위 표시와 9키 놓친 노트 낙하는 규칙 전용 폭이 아니라 공통 표를 쓴다. LR2·Angolmois에서는 beatoraja 7키 폭이, Pulsus에서는 RANK와 무관한 폭이 보인다 | `P LaneRenderer.java:764, 919-931`, `P AbstractJudgeManager.java:253` | 표시만 다르고 판정은 맞다 |
+| C | Angolmois의 오차 표시 범위는 `#RANK`와 무관하게 14/47/83/143으로 고정. 실제 폭은 RANK에 따라 바뀐다 | `P AngolmoisEngine.java:9, 68` | 표시만. 시험은 "환산된 좌표"라고 설명한다(`T PrimaryScoringTest.java:61-62`) |
+| D | CN·HCN 끝의 늦은 BD 일부에 닿을 수 없다. 끝 표는 5키 250, 9키 283인데, 놓침 처리는 일반 노트 폭(5키 150, 9키 183)으로 먼저 끝난다(RANK 3) | `P JudgeProperty.java:14, 36`, `P JudgeManager.java:604-605, 644-645, 665-674` | 표에 적힌 폭과 실제가 다르다. 7·24키는 두 값이 같아 문제없음 |
+| E | HCN 간격의 주석은 ms인데 값 200000은 마이크로초다 | `P JudgeManager.java:24-26` | 주석만 |
+| F | LR2 시험 README는 주 규칙에서 EASY·NORMAL·HARD·HAZARD만 된다고 적지만, 보조에서는 ASSIST EASY·EX HARD도 바꿔서 실행한다는 말이 없다 | `test/resources/play/lunatic-rave2/README.md`, `P LunaticRave2GrooveGauge.java:18-24` | 설명 부족 |
 
 ## 3. 숫자 재대조 (자체 검토)
 
-같은 작성자가 한 확인이며 독립 검토가 아니다. 사본이 아니라 커밋에서 바로 꺼낸 줄과 대조했다. 숫자 49개를 정규식으로 비교해 모두 맞았고, 그중 무작위로 뽑은 14개(시드 20270101)는 원문 줄을 눈으로도 봤다.
+같은 작성자가 한 확인이며 독립 검토가 아니다. 사본이 아니라 커밋에서 바로 꺼낸 줄과 대조했다. 대조는 dev에서 했고, 0.9.0의 같은 줄과 내용이 같은지 다시 비교했다. 숫자 49개를 정규식으로 비교해 모두 맞았고, 그중 무작위로 뽑은 14개(시드 20270101)는 원문 줄을 눈으로도 봤다.
 
 | # | 표의 값 | 코드 줄 | 결과 |
 |---|---|---|---|
-| 1 | 7키 NORMAL 20→80, -3/-6/-2 | `J GaugeProperty.java:89` | 일치 |
-| 2 | LR2 HARD -6d/-10d/-2d | `J LunaticRave2Rules.java:98` | 일치 |
-| 3 | 5키 NORMAL 기준 75 | `J GaugeProperty.java:79` | 일치 |
-| 4 | Pulsus NORMAL -2/-6/-2 | `J GaugeProperty.java:127` | 일치 |
-| 5 | beatoraja HARD 회복 상한 (2T-320)/N, 0.15 | `J GrooveGauge.java:135` | 일치 |
-| 6 | 7키 ±20/±60/±150/-280+220/-150+500 | `J JudgeProperty.java:23` | 일치 |
-| 7 | LR2 HAZARD 빈 POOR 0 | `J LunaticRave2Rules.java:73` | 일치 |
-| 8 | Angolmois 놓침 -30/512 (5.86%p) | `J AngolmoisEngine.java:223` | 일치 |
-| 9 | 9키 NORMAL 최대 120, 30→85 | `J GaugeProperty.java:99` | 일치 |
-| 10 | 9키 RANK 배율 33/50/70/100/133 | `J JudgeProperty.java:251` | 일치 |
-| 11 | LR2 HARD 32 미만 피해 0.6배 | `J LunaticRave2GrooveGauge.java:148` | 일치 |
-| 12 | HCN 감소는 BD의 절반 | `J JudgeManager.java:283` | 일치 |
-| 13 | Pulsus 이른 쪽 한계 1000 | `J PulsusNoteRules.java:6` | 일치 |
-| 14 | HCN 증가는 GR의 절반 | `J JudgeManager.java:271` | 일치 |
+| 1 | 7키 NORMAL 20→80, -3/-6/-2 | `P GaugeProperty.java:89` | 일치 |
+| 2 | LR2 HARD -6d/-10d/-2d | `P LunaticRave2Rules.java:72` | 일치 |
+| 3 | 5키 NORMAL 기준 75 | `P GaugeProperty.java:79` | 일치 |
+| 4 | Pulsus NORMAL -2/-6/-2 | `P GaugeProperty.java:127` | 일치 |
+| 5 | beatoraja HARD 회복 상한 (2T-320)/N, 0.15 | `P GrooveGauge.java:130` | 일치 |
+| 6 | 7키 ±20/±60/±150/-280+220/-150+500 | `P JudgeProperty.java:23` | 일치 |
+| 7 | LR2 HAZARD 빈 POOR 0 | `P LunaticRave2Rules.java:74` | 일치 |
+| 8 | Angolmois 놓침 -30/512 (5.86%p) | `P AngolmoisEngine.java:223` | 일치 |
+| 9 | 9키 NORMAL 최대 120, 30→85 | `P GaugeProperty.java:99` | 일치 |
+| 10 | 9키 RANK 배율 33/50/70/100/133 | `P JudgeProperty.java:251` | 일치 |
+| 11 | LR2 HARD 32 미만 피해 0.6배 | `P LunaticRave2GrooveGauge.java:72` | 일치 |
+| 12 | HCN 감소는 BD의 절반 | `P JudgeManager.java:281` | 일치 |
+| 13 | Pulsus 이른 쪽 한계 1000 | `P PulsusNoteRules.java:6` | 일치 |
+| 14 | HCN 증가는 GR의 절반 | `P JudgeManager.java:269` | 일치 |
 
 `#RANK` 배율을 곱한 값, 기본 `#TOTAL`, LR2 피해 배율은 코드의 식을 Python으로 옮겨 계산한 값이다. 게임에서 나온 값이 아니다.
 
@@ -98,61 +97,61 @@
 |---|---|---|
 | chicken_manu에서 가져온 방법 5개 | 공개 문서 `docs/survey/formats/chart-units.md` 1·3·5절, `format-checks.md` 3절, `docs/cataloging/schema.md` 2절 (`8e554303`) | 문서 |
 | chick-pkg에서 가져온 방법 5개 | 명세 색인 4.3절, 명세 01 2.1·6절, 명세 02 5.2절 | 문서(명세) |
-| `#TOTAL`이 없으면 기본값으로 덮어씀 | `P BMSPlayerRule.java`의 `validate`, 덮어쓰기 전 값은 `:37-50` | 코드 |
-| `#RANK` 원문은 따로 남고 없으면 `null` | `J SecondaryJudging.java:84`, `T judge/PulsusComparisonTest.java:309` | 코드와 시험 파일. 파서 안쪽은 읽지 않음 |
-| `gauge2P = -1`이 두 뜻 | `score/ReplayData.java:59-61`, `P PlayResultBuilder.java:105` | 코드 |
-| `scoringFrameUs = 0`이 두 뜻 | `P PlayResultBuilder.java:128`, `score/ReplayData.java:67` | 코드 |
-| `scoringRuleVersion` 기본값 1 | `score/ReplayData.java:66`. 옛 기록은 규칙 ID가 없어 먼저 걸러진다(`P PrimaryScoringSelection.java:39-41`) | 코드 |
-| 최고 기록 표에 규칙 ID, 판, 만점 열이 없음. 플레이마다의 기록에는 규칙 이름과 장치 종류가 있음 | `score/ScoreDatabaseAccessor.java:72-100`, `score/ScoreDataLogDatabaseAccessor.java:78-82, 117-119` | 코드 |
-| 만점은 플레이 때 계산 | `P PrimaryScoringSelection.java:16-31` | 코드 |
+| `#TOTAL`이 없으면 기본값으로 덮어씀 | `P BMSPlayerRule.java`의 `validate`, 덮어쓰기 전 값은 `:33-44` | 코드 |
+| `#RANK` 원문은 따로 남고 없으면 `null` | `P SecondaryJudging.java:82`, `T PulsusComparisonTest.java:306` | 코드와 시험 파일. 파서 안쪽은 읽지 않음 |
+| `gauge2P = -1`이 두 뜻 | `ReplayData.java:57-59`, `P BMSPlayer.java:1343` | 코드 |
+| `scoringFrameUs = 0`이 두 뜻 | `P BMSPlayer.java:1347`, `ReplayData.java:65` | 코드 |
+| `scoringRuleVersion` 기본값 1 | `ReplayData.java:64`. 옛 기록은 규칙 ID가 없어 먼저 걸러진다(`P PrimaryScoringSelection.java:36-38`) | 코드 |
+| 최고 기록 표에 규칙 ID, 판, 만점 열이 없음. 플레이마다의 기록에는 규칙 이름과 장치 종류가 있음 | `ScoreDatabaseAccessor.java:67-95`, `ScoreDataLogDatabaseAccessor.java:75-77, 102-104` | 코드 |
+| 만점은 플레이 때 계산 | `P PrimaryScoringSelection.java:14-27` | 코드 |
 
 ### 곡과 묶음
 
 | 주장 | 근거 | 수준 |
 |---|---|---|
-| 점수·리플레이는 SHA-256으로 찾음 | `score/ScoreDatabaseAccessor.java:72, 165`, `score/ReplayFiles.java:54, 286` | 코드 |
+| 점수·리플레이는 SHA-256으로 찾음 | `ScoreDatabaseAccessor.java:67, 159`, `PlayDataAccessor.java:886, 891` | 코드 |
 | `charthash`는 저장만 하고 점수에 쓰지 않음 | `song/SongData.java:247`, 저장소 전체 검색 | 코드(검색) |
-| 소리·영상 캐시는 크기와 수정 시각까지 비교 | `song/SongResources.java:123-128`, `audio/AbstractAudioDriver.java:822`, `play/bga/BGAProcessor.java` | 코드 |
-| 플레이 중 막는 것은 DB 쓰기 | `MainController.java:357`, `BackgroundUpdates.java:82-84, 92-109` | 코드 |
+| 소리·영상 캐시는 크기와 수정 시각까지 비교 | `song/SongResources.java:123-127`, `audio/AbstractAudioDriver.java:823`, `play/bga/BGAProcessor.java` | 코드 |
+| 플레이 중 막는 것은 DB 쓰기 | `MainController.java:324, 791-799, 1149-1152` | 코드 |
 | 플레이 중임을 알리는 통지가 규약에 없음 | `docs/song-downloader-protocol-ja.md` 4절 | 문서 |
-| 채보 폴더 아래는 등록하지 않음 | `song/SongFolder.java:221, 287-288` | 코드. 전체 갱신 결과는 미확인 |
-| 재시도는 채보만 다시 읽음 | `PlayerResource.java:524-533`, `BMSResource.java`의 `setBMSFile` | 코드. 새 채보에 옛 소리가 붙는지는 미확인 |
-| 재생 중인 영상 때문에 교체가 실패할 수 있음 | `video/FFmpegProcessor.java:191, 410`이 파일을 직접 엶 | 추론. Windows에서 확인하지 않음 |
+| 채보 폴더 아래는 등록하지 않음 | `song/SQLiteSongDatabaseAccessor.java:1763-1766, 1831-1833` | 코드. 전체 갱신 결과는 미확인 |
+| 재시도는 채보만 다시 읽음 | `PlayerResource.java:504-513`, `BMSResource.java`의 `setBMSFile` | 코드. 새 채보에 옛 소리가 붙는지는 미확인 |
+| 재생 중인 영상 때문에 교체가 실패할 수 있음 | `video/FFmpegProcessor.java:186, 381`이 파일을 직접 엶 | 추론. Windows에서 확인하지 않음 |
 | chick-pkg의 교체·복구 절차 | chick-pkg 명세 04 1~2절 | 문서(명세) |
 
 ### 본체
 
 | 주장 | 근거 | 수준 |
 |---|---|---|
-| PortAudio의 모든 출력 장치가 실패하면 저장한 방식도 OpenAL이 된다 | 장치별 시도는 `audio/PortAudioDriver.java:484-516`. 그 뒤 `MainController.java:223-227`에서 설정을 바꾸고 `:727, 789`에서 종료할 때 저장. 되돌리는 코드는 `setDriver(` 검색에서 없음 | 코드. 실행 안 함 |
+| PortAudio의 모든 출력 장치가 실패하면 저장한 방식도 OpenAL이 된다 | 장치별 시도는 `audio/PortAudioDriver.java:477-507`. 그 뒤 `MainController.java:229-233`에서 설정을 바꾸고 `:825, 890`에서 종료할 때 저장. 되돌리는 코드는 `setDriver(` 검색에서 없음 | 코드. 실행 안 함 |
 | 컨트롤러 방식은 다른 방식으로 바꾸지 않는다 | `docs/controller-backends.md`, 각 관리자 경고 문구 | 문서, 코드 |
-| 다운로더는 3번까지 다시 켠다 | `SongDownloadService.java:41, 422-446`, 규약 v1 3.4절 | 코드, 문서 |
-| 설정의 모르는 속성은 다음 저장 때 사라진다 | `Config.java:940, 964`. 규약 문서 11절도 `ipfsurl`이 그렇게 된다고 적음 | 코드, 문서 |
+| 다운로더는 3번까지 다시 켠다 | `SongDownloadService.java:41, 422-444`, 규약 v1 3.4절 | 코드, 문서 |
+| 설정의 모르는 속성은 다음 저장 때 사라진다 | `Config.java:921, 945`. 규약 문서 11절도 `ipfsurl`이 그렇게 된다고 적음 | 코드, 문서 |
 | IR 시간 제한과 늦은 결과 처리 | `docs/ir-worker-recovery.md` | 문서 |
-| 곡 DB에 이용자 값이 섞여 있음 | `SongDatabaseUpdater.java:80-94`, `SQLiteSongDatabaseAccessor.java:91, 109` | 코드 |
+| 곡 DB에 이용자 값이 섞여 있음 | `SQLiteSongDatabaseAccessor.java:973-990`, `SQLiteSongDatabaseAccessor.java:126, 144` | 코드 |
 
 ### 행동과 조건
 
 | 주장 | 근거 | 수준 |
 |---|---|---|
-| 실패 화면의 다시 시작 조건 | `P BMSPlayer.java:626-641` | 코드 |
-| START 또는 SELECT와 건반 | `P ControlInputProcessor.java:94-139, 178-208` | 코드. 같은 누름이 판정도 받는지는 미확인 |
-| 리플레이 입력은 사람의 입력과 같은 판정 경로로 들어간다 | `P KeyInputProccessor.java:228-237` | 코드 |
-| `no_speed`가 걸리는 곳 | `P BMSPlayer.java:308-312, 976-980`, `P LaneRenderer.java:112-120` | 코드 |
-| 부정 조건의 답이 갈림 | `property/BooleanDefinitions.java:98-109, 404-408, 632-633` | 코드. 곡 정보가 없는 화면에서 실제로 보이는지는 미확인 |
-| 점수와 리플레이의 칸 | `score/PlayDataAccessor.java:237-241, 384, 514-530`, `score/ReplayFiles.java:289-314` | 코드 |
+| 실패 화면의 다시 시작 조건 | `P BMSPlayer.java:846-861` | 코드 |
+| START 또는 SELECT와 건반 | `P ControlInputProcessor.java:94-139, 178-207` | 코드. 같은 누름이 판정도 받는지는 미확인 |
+| 리플레이 입력은 사람의 입력과 같은 판정 경로로 들어간다 | `P KeyInputProccessor.java:226-235` | 코드 |
+| `no_speed`가 걸리는 곳 | `P BMSPlayer.java:556-559, 1256-1258`, `P LaneRenderer.java:109-115` | 코드 |
+| 부정 조건의 답이 갈림 | `skin/property/BooleanPropertyFactory.java:95-107, 399-403, 627-628` | 코드. 곡 정보가 없는 화면에서 실제로 보이는지는 미확인 |
+| 점수와 리플레이의 칸 | `PlayDataAccessor.java:343-349, 471-488, 894-914` | 코드 |
 | panel 값의 뜻이 반대 | `docs/lr2-select-panels.md`, `docs/keyconfig-skin.md` | 문서 |
 
 ### 분야별 규약
 
 | 주장 | 근거 | 수준 |
 |---|---|---|
-| 7키 밖의 보조 `pulsus`는 폭만 Pulsus | `J SecondaryJudging.java:82-88`, `J JudgeManager.java:57-87` | 코드. 시험은 찾지 못함 |
-| 그때 `#RANK`를 쓰지 않음 | `J JudgeManager.java:64`, `J AbstractJudgeManager.java:265` 부근의 `usesChartJudgeRank` | 코드 |
-| 7키에서도 게이지 셋은 beatoraja 것 | `J PulsusGrooveGauge.java:66-73` | 코드 |
-| 게이지 그래프와 다음 램프 표시는 키 수를 보지 않음. 진행 자체는 쌓임 | `P SecondaryScoringRule.java:29-37`, `score/NextClear.java:41, 72-74`, `J SecondaryJudging.java:168`, `score/PlayDataAccessor.java:631-633` | 코드. 화면에 실제로 어긋나 보이는지는 미확인 |
+| 7키 밖의 보조 `pulsus`는 폭만 Pulsus | `P SecondaryJudging.java:80-86`, `P JudgeManager.java:53-83` | 코드. 시험은 찾지 못함 |
+| 그때 `#RANK`를 쓰지 않음 | `P JudgeManager.java:60`, `P AbstractJudgeManager.java:235` 부근의 `usesChartJudgeRank` | 코드 |
+| 7키에서도 게이지 셋은 beatoraja 것 | `P PulsusGrooveGauge.java:65-71` | 코드 |
+| 게이지 그래프는 키 수를 보지 않음 | `P SecondaryScoringRule.java:27-35` | 코드. 화면에 실제로 어긋나 보이는지는 미확인 |
 | 컨트롤러 방식 다섯 가지의 조건 | `docs/controller-backends.md` | 문서 |
-| 안쪽 폴더를 직접 가리킨 갱신에서 등록될 수 있음 | `song/SongFolder.java:146-223`을 읽은 추론 | 추론. 미확인 |
+| 안쪽 폴더를 직접 가리킨 갱신에서 등록될 수 있음 | `song/SQLiteSongDatabaseAccessor.java:1786-1833`을 읽은 추론 | 추론. 미확인 |
 
 ### 메타 범주
 
@@ -162,11 +161,11 @@
 | 네 층과 열두 하위 층, 메커닉과 규칙의 구별 | Aarseth & Grabarczyk 2018, 모델 소개와 마지막 사례 | 원문 읽음 |
 | 두 모델을 beatoraja에 놓은 것 | 이 명세의 해석 | 해석. 다른 사람이 검토하지 않음 |
 | 같은 기호와 기계 체계라도 매체가 다르면 플레이가 달라짐 | Aarseth & Calleja 2015, 6.3절 | 원문 읽음 |
-| Angolmois의 1 ms 프레임은 원본의 SDL 읽기를 바꾼 것 | `J AngolmoisEngine.java:7-10` | 코드 주석 |
-| LR2 판정기는 LR2가 읽던 방식대로 1 ms마다 처리 | `J LunaticRave2JudgeManager.java:16-18` | 코드 주석 |
-| 장치 종류는 배정한 키 수로 정해짐 | `input/BMSPlayerInputProcessor.java:418-432` | 코드 |
+| Angolmois의 1 ms 프레임은 원본의 SDL 읽기를 바꾼 것 | `P AngolmoisEngine.java:7-10` | 코드 주석 |
+| LR2 판정기는 LR2가 읽던 방식대로 1 ms마다 처리 | `P LunaticRave2JudgeManager.java:13-15` | 코드 주석 |
+| 장치 종류는 배정한 키 수로 정해짐 | `input/BMSPlayerInputProcessor.java:399-412` | 코드 |
 | 화면 주기에 따라 판정 시각이 뭉칠 수 있음 | `docs/windows-keyboard-timing.md`, `docs/keyboard-events.md` | 문서. 재지 않음 |
-| 실패 화면의 길이는 스킨이 정함 | `P BMSPlayer.java:642, 845`, `P skin/PlaySkin.java:122` | 코드 |
+| 실패 화면의 길이는 스킨이 정함 | `P BMSPlayer.java:862, 1067`, `P PlaySkin.java:101` | 코드 |
 
 ### 판이 바뀌어도 그대로인 것
 
@@ -174,11 +173,11 @@
 
 | 동작 | 지금 | 근거 |
 |---|---|---|
-| HCN 간격 200000 µs | 그대로 | `J JudgeManager.java:30` |
-| 게이지가 0이면 실패, 기준 이상이면 클리어 | 그대로이나 규칙마다 달라졌다(LR2 2 미만, Pulsus 중단 없음) | `J AbstractGrooveGauge.java:251-257` |
-| 생존→NORMAL 전환은 함께 계산하던 NORMAL 값을 쓴다 | 그대로 | `J GaugeAutoShift.java:23-27` |
-| 재시도 때마다 채보를 다시 해석 | 그대로 | `P BMSPlayer.java:640` |
-| 보조 옵션이면 같은 배치로 재시도 불가 | 그대로이나 BATTLE은 예외 | `P BMSPlayer.java:629-631` |
+| HCN 간격 200000 µs | 그대로 | `P JudgeManager.java:26` |
+| 게이지가 0이면 실패, 기준 이상이면 클리어 | 그대로이나 규칙마다 달라졌다(LR2 2 미만, Pulsus 중단 없음) | `P AbstractGrooveGauge.java:182-187` |
+| 생존→NORMAL 전환은 함께 계산하던 NORMAL 값을 쓴다 | 그대로 | `P BMSPlayer.java:1482-1486` |
+| 재시도 때마다 채보를 다시 해석 | 그대로 | `P BMSPlayer.java:860` |
+| 보조 옵션이면 같은 배치로 재시도 불가 | 그대로이나 BATTLE은 예외 | `P BMSPlayer.java:849-851` |
 
 ## 5. 직접 돌려 볼 사례
 
@@ -279,7 +278,7 @@
 - nanasi 1552의 판정 폭, 노트 선택, 롱노트, 지뢰, `#RANK` 반영.
 - 읽은 jbms-parser 소스가 배포 파일 `lib/jbms-parser.jar`와 같은 판인지.
 - 어긋남 A가 실제로 예외를 내는지, 그때 화면이 어떻게 되는지.
-- 속도·배치 변경 옵션을 함께 쓴 Angolmois. 채보를 바꾼 뒤에도 BPM과 STOP은 원문에서 다시 읽으므로 어긋날 여지가 있다 (`J AngolmoisChart.java:46-70`).
+- 속도·배치 변경 옵션을 함께 쓴 Angolmois. 채보를 바꾼 뒤에도 BPM과 STOP은 원문에서 다시 읽으므로 어긋날 여지가 있다 (`P AngolmoisChart.java:80-102`).
 - Pulsus, Angolmois, LR2 원본의 동작. 코드가 적은 출처만 봤고 원본과 대조하지 않았다.
 - `OpenAL`과 `AudioDevice`를 못 열 때의 동작.
 - 코스 도중 게임을 끄면 되돌리기 전의 게이지 선택이 저장되는지.
