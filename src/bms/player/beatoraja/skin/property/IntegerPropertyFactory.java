@@ -8,6 +8,7 @@ import java.util.function.IntFunction;
 
 import bms.model.Mode;
 import bms.player.beatoraja.decide.MusicDecide;
+import bms.player.beatoraja.download.SongDownloadService;
 import bms.player.beatoraja.pattern.KeyModeConvert;
 import bms.player.beatoraja.pattern.Random;
 import bms.player.beatoraja.result.MusicResult;
@@ -507,6 +508,20 @@ public class IntegerPropertyFactory {
 		chart_resource_soundrate_afterdot(NUMBER_RESOURCE_SOUND_RATE_AFTERDOT, state -> resourceRate(state, true, true)),
 		chart_resource_bgarate(NUMBER_RESOURCE_BGA_RATE, state -> resourceRate(state, false, false)),
 		chart_resource_bgarate_afterdot(NUMBER_RESOURCE_BGA_RATE_AFTERDOT, state -> resourceRate(state, false, true)),
+		download_state(NUMBER_DOWNLOAD_STATE, state -> {
+			final SongDownloadService download = state.main.getSongDownloadService();
+			return (download != null ? download.getStatus(state.resource.getSongdata())
+					: SongDownloadService.ChartStatus.UNAVAILABLE).ordinal();
+		}),
+		download_progress(NUMBER_DOWNLOAD_PROGRESS, state -> {
+			final SongDownloadService download = state.main.getSongDownloadService();
+			final int progress = download != null ? download.getProgress(state.resource.getSongdata()) : -1;
+			return progress >= 0 ? progress : Integer.MIN_VALUE;
+		}),
+		download_count(NUMBER_DOWNLOAD_COUNT, state -> {
+			final SongDownloadService download = state.main.getSongDownloadService();
+			return download != null ? download.getRequestCount() : 0;
+		}),
 		chart_resource_missingfiles(NUMBER_RESOURCE_MISSING_FILES, state -> {
 			final SongData song = state.resource.getSongdata();
 			if (song == null || !song.isResourceChecked()) {
