@@ -118,11 +118,9 @@ final class FontSession {
                 for (PixmapPacker.Page page : packer.getPages()) bms.player.beatoraja.DrawDiagnostics.label(page.getTexture(), "font page");
             }
             acquired = FallbackAtlas.acquire(parameter, previous != null ? previous.fallbackAtlas : null);
-            data.session = new FontSession(parameter, generated, packer, acquired);
-            // libGDX には主ページだけの一覧を渡す。代替ページが混ざると、増えた主ページを加えなくなる。
-            // Give libGDX a list of main pages only; with fallback pages in it, libGDX would not add a new main page.
-            data.regions = new Array<>(generated.getRegions());
-            return data.session;
+            FontSession session = new FontSession(parameter, generated, packer, acquired);
+            data.attach(session);
+            return session;
         } catch (RuntimeException e) {
             parameter.packer = previousPacker;
             try {
@@ -258,14 +256,40 @@ final class FontSession {
     boolean isFallbackPage(int page) { return fallbackSlots.contains(page); }
     static void invalidateSharedAtlases() { FallbackAtlas.invalidateAll(); SystemFallbackAtlas.invalidateAll(); }
 
-    /** 増分生成で作った主グリフの番号を、フォントの領域番号に直す。 / Turns the page number of incrementally generated main glyphs into the font's region number. */
+    /**
+     * 増分生成で作った主グリフの番号を、フォントの領域番号に直す。libGDX 1.14.2 の内部の作りに頼る箇所はここに集める。
+     * libGDX は新しいグリフに主ページの番号を付け、表に入れて返す。次からは表の同じグリフを返すので、番号を直すのは作った直後の
+     * 一度だけ。二度直すと、直した後の番号を主ページの番号と取り違える。
+     *
+     * Turns the page number of incrementally generated main glyphs into the font's region number. Everything that relies on
+     * libGDX 1.14.2 internals is kept here. libGDX numbers a new glyph by main page, stores it in the table and returns that
+     * same glyph from then on, so the number is converted only once, right after creation. Converting it again would take
+     * the converted number for a main page number.
+     */
     private static final class MainFontData extends FreeTypeFontGenerator.FreeTypeBitmapFontData {
+        /** libGDX の BitmapFont.PAGE_SIZE(非公開)と同じ値。 / Same value as libGDX's BitmapFont.PAGE_SIZE, which is not public. */
+        private static final int GLYPH_TABLE_SIZE = 512;
         private FontSession session;
+
+        /**
+         * libGDX には主ページだけの一覧を渡す。初めはフォントの描画用の一覧と同じ配列で、代替ページが混ざると、増えた主ページを加えなくなる。
+         * Gives libGDX a list of main pages only. It starts out as the same array the font draws from; with fallback pages in
+         * it, libGDX would not add a new main page.
+         */
+        private void attach(FontSession session) {
+            this.session = session;
+            regions = new Array<>(session.font.getRegions());
+        }
+
+        /** 表にあるグリフ。なければ null で、生成はしない。 / The glyph already in the table, or null; never generates one. */
+        private BitmapFont.Glyph knownGlyph(char ch) {
+            BitmapFont.Glyph[] table = ((BitmapFont.BitmapFontData) this).glyphs[ch / GLYPH_TABLE_SIZE];
+            return table != null ? table[ch % GLYPH_TABLE_SIZE] : null;
+        }
 
         @Override
         public BitmapFont.Glyph getGlyph(char ch) {
-            BitmapFont.Glyph[] table = ((BitmapFont.BitmapFontData) this).glyphs[ch / 512];
-            BitmapFont.Glyph known = table != null ? table[ch % 512] : null;
+            BitmapFont.Glyph known = knownGlyph(ch);
             if (known != null) return known;
             BitmapFont.Glyph created = super.getGlyph(ch);
             if (session != null && created != null && created != missingGlyph) created.page = session.mainSlot(created.page, regions);

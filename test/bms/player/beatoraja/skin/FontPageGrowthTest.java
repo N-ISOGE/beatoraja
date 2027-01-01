@@ -3,8 +3,10 @@ package bms.player.beatoraja.skin;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 
@@ -54,6 +56,9 @@ public final class FontPageGrowthTest {
             grow(source, "fallback first", 48, emoji(0, 1), kana(0, 80));
             grow(source, "main font first", 48, kana(0, 80), emoji(0, 10));
             grow(source, "alternating", 48, emoji(0, 1), kana(0, 40), emoji(1, 10), kana(40, 80));
+            // グリフ表(512 字ごと)の境目。表の中の位置が 511 と 0 の、VL-Gothic が持つ漢字。
+            // An edge between glyph tables (512 characters each): kanji that VL-Gothic has, at positions 511 and 0.
+            grow(source, "table edge", 48, emoji(0, 1), kana(0, 40), "\u61FF\u6200");
             // 元フォントのページが代替ページより小さい場合。 / Main pages smaller than the fallback pages.
             FreeTypeFontGenerator.setMaxTextureSize(1024);
             grow(source, "different page sizes", 16, emoji(0, 1), kanji(1500), emoji(1, 10));
@@ -74,55 +79,72 @@ public final class FontPageGrowthTest {
             Field field = SkinTextFont.class.getDeclaredField("session");
             field.setAccessible(true);
             FontSession session = (FontSession) field.get(text);
+            BitmapFont font = text.getFont();
             Map<BitmapFont.Glyph, Integer> given = new IdentityHashMap<>();
-            for (String step : steps) {
-                text.getTextWidth(step);
-                for (BitmapFont.Glyph[] table : text.getFont().getData().glyphs) {
-                    if (table == null) continue;
-                    for (BitmapFont.Glyph glyph : table) if (glyph != null) given.putIfAbsent(glyph, glyph.page);
+            Map<BitmapFont.Glyph, PixmapPacker.Page> packedOn = new IdentityHashMap<>();
+            for (BitmapFont.Glyph glyph : glyphs(font)) given.put(glyph, glyph.page);
+            int mainGlyphs = 0, fallbackGlyphs = 0;
+            // 1 文字ずつ足す。packer は最後のページにだけ詰めるので、増えたグリフの正しいページがその場で分かる。
+            // Add one character at a time. The packer only packs onto its last page, so the right page of a new glyph is known.
+            for (int cp : String.join("", steps).codePoints().toArray()) {
+                text.getTextWidth(new String(Character.toChars(cp)));
+                boolean fallback = cp > 0xFFFF;
+                PixmapPacker.Page last = (fallback ? session.atlas().packer : session.packer()).getPages().peek();
+                for (BitmapFont.Glyph glyph : glyphs(font)) {
+                    if (given.putIfAbsent(glyph, glyph.page) != null) continue;
+                    packedOn.put(glyph, last);
+                    if (fallback) fallbackGlyphs++; else mainGlyphs++;
+                }
+            }
+            check(field.get(text) == session && text.getFont() == font, label + ": one session is used throughout");
+            check(session.packer().getPages().size > 1, label + ": the main font needs more than one page");
+            int[] wanted = String.join("", steps).codePoints().toArray();
+            int wantedFallback = (int) java.util.Arrays.stream(wanted).filter(cp -> cp > 0xFFFF).count();
+            check(fallbackGlyphs == wantedFallback && mainGlyphs == wanted.length - wantedFallback,
+                    label + ": " + mainGlyphs + " main and " + fallbackGlyphs + " fallback glyphs were added");
+
+            // 同じ文字を何度引いても、同じグリフと同じ番号が返る。 / Looking a character up again returns the same glyph and number.
+            for (BitmapFont.Glyph glyph : packedOn.keySet()) {
+                for (int i = 0; i < 2; i++) {
+                    if (font.getData().getGlyph((char) glyph.id) != glyph) throw new AssertionError(label + ": " + name(glyph) + " was made again");
                 }
             }
             check(given.entrySet().stream().allMatch(e -> e.getKey().page == e.getValue()), label + ": page numbers never change");
-            check(field.get(text) == session, label + ": one session is used throughout");
-            check(session.packer().getPages().size > 1, label + ": the main font needs more than one page");
-
-            Map<Texture, Pixmap> main = pages(session.packer()), fallback = pages(session.atlas().packer);
-            BitmapFont font = text.getFont();
-            int mainGlyphs = 0, fallbackGlyphs = 0;
-            for (String step : steps) {
-                for (char c : step.toCharArray()) {
-                    if (Character.isSurrogate(c)) continue;
-                    BitmapFont.Glyph glyph = font.getData().getGlyph(c);
-                    verify(label, font, glyph, main);
-                    mainGlyphs++;
-                }
-            }
-            for (BitmapFont.Glyph[] table : font.getData().glyphs) {
-                if (table == null) continue;
-                for (BitmapFont.Glyph glyph : table) {
-                    if (glyph != null && glyph.width > 0 && session.isFallbackPage(glyph.page)) {
-                        verify(label, font, glyph, fallback);
-                        fallbackGlyphs++;
-                    }
-                }
-            }
-            int wanted = String.join("", steps).codePoints().filter(cp -> cp > 0xFFFF).toArray().length;
-            check(fallbackGlyphs == wanted, label + ": " + mainGlyphs + " main and " + fallbackGlyphs + " of " + wanted
-                    + " fallback glyphs point at their own pages");
+            packedOn.forEach((glyph, page) -> verify(label, font, glyph, page));
+            check(true, label + ": every glyph points at the page it was packed on");
         } finally {
             text.dispose();
         }
     }
 
-    /** ページと UV が、そのグリフを詰めた場所を指す。 / The page and the UVs point at the place the glyph was packed. */
-    private static void verify(String label, BitmapFont font, BitmapFont.Glyph glyph, Map<Texture, Pixmap> owner) {
-        Texture texture = font.getRegion(glyph.page).getTexture();
-        Pixmap page = owner.get(texture);
-        if (page == null) throw new AssertionError(label + ": U+" + Integer.toHexString(glyph.id) + " points at another font's page " + glyph.page);
-        float u = (float) glyph.srcX / page.getWidth(), v = (float) glyph.srcY / page.getHeight();
-        if (Math.abs(glyph.u - u) > 1e-5f || Math.abs(Math.min(glyph.v, glyph.v2) - v) > 1e-5f) {
-            throw new AssertionError(label + ": U+" + Integer.toHexString(glyph.id) + " has UVs of another page size");
+    /** ページと UV の四辺が、そのグリフを詰めた場所を指す。 / The page and all four UV edges point at the place the glyph was packed. */
+    private static void verify(String label, BitmapFont font, BitmapFont.Glyph glyph, PixmapPacker.Page page) {
+        if (font.getRegion(glyph.page).getTexture() != page.getTexture()) {
+            throw new AssertionError(label + ": " + name(glyph) + " points at another page, number " + glyph.page);
         }
+        float w = page.getPixmap().getWidth(), h = page.getPixmap().getHeight();
+        if (differs(glyph.u, glyph.srcX / w) || differs(glyph.u2, (glyph.srcX + glyph.width) / w)
+                || differs(Math.min(glyph.v, glyph.v2), glyph.srcY / h)
+                || differs(Math.max(glyph.v, glyph.v2), (glyph.srcY + glyph.height) / h)) {
+            throw new AssertionError(label + ": " + name(glyph) + " has UVs of another place");
+        }
+    }
+
+    private static boolean differs(float a, float b) {
+        return Math.abs(a - b) > 1e-5f;
+    }
+
+    private static String name(BitmapFont.Glyph glyph) {
+        return "U+" + Integer.toHexString(glyph.id);
+    }
+
+    private static List<BitmapFont.Glyph> glyphs(BitmapFont font) {
+        List<BitmapFont.Glyph> result = new ArrayList<>();
+        for (BitmapFont.Glyph[] table : font.getData().glyphs) {
+            if (table == null) continue;
+            for (BitmapFont.Glyph glyph : table) if (glyph != null) result.add(glyph);
+        }
+        return result;
     }
 
     /**
