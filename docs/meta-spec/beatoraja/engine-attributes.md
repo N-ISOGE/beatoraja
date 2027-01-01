@@ -35,7 +35,7 @@
 | R4 | 폭 표 | RANK 단계 × 판정별 이른 폭·늦은 폭, 경계 포함 여부 | beatoraja 7키 BAD만 비대칭, LR2 BAD는 고정 | △ |
 | R5 | 난이도 명령 해석 | 없을 때, `#DEFEXRANK`, 둘 다 있을 때 | beatoraja는 뒤에 쓴 쪽, LR2는 `#RANK` | × |
 | R6 | 거리의 기준 | 시간 / 위치 | LR2 / Angolmois | × |
-| R7 | 비교 단위와 반올림 | 단위, 버림·올림·없음 | beatoraja는 µs, LR2는 ms 버림, Angolmois는 1 ms 올림 | × |
+| R7 | 비교 단위와 반올림 | 단위, 버림·올림·없음. 원본의 매체에서 온 것인지도 적는다 | beatoraja는 µs, LR2는 ms 버림, Angolmois는 1 ms 올림. 뒤의 둘은 원본이 입력을 읽던 방식에서 왔다 | × |
 | R8 | 노트 고르기 | 후보 범위, 고르는 기준, 같을 때 | LR2는 다음 노트, Pulsus는 가장 가까운 안 친 노트 | × |
 | R9 | 빈 POOR | 범위, 콤보, 반복 여부, 또는 해당 없음 | beatoraja 5키는 콤보가 끊기고 7키는 유지. Angolmois에는 없다 | △ |
 | R10 | 롱노트 판정 | 시작 시점, 끝 판정 방법, 다시 누르기 여유 | beatoraja LN은 나쁜 쪽 하나, Pulsus는 둘 다 | × |

@@ -26,6 +26,7 @@ docs/meta-spec/
 | | [본체 속성](beatoraja/host-attributes.md) | 설정, 화면, 자원, 바깥 연결을 설명하려면 무엇이 필요한가 |
 | | [판정 규칙 비교표](beatoraja/rule-comparison.md) | 규칙마다 실제 값은 얼마인가 |
 | | [구동기 합의안](beatoraja/engine-agreement.md) | 그 값을 어떻게 다루기로 할까 |
+| | [묶음 도구와의 경계](beatoraja/package-tool-boundary.md) | 곡 묶음을 받고 갱신하는 도구와 어디서 만나나 |
 | 확인 | [확인 기록](verification.md) | 근거, 어긋난 곳, 돌려 볼 사례, 모르는 것 |
 
 ## 읽는 순서
@@ -52,7 +53,7 @@ docs/meta-spec/
 | 조건 | 어느 경우의 값인지를 가르는 질문 하나 |
 | 행동 상황 | 조건이 모여 이루는, 행동이 일어나는 자리 (이름은 미정) |
 | 부품 / 출처 | 따로 바뀔 수 있는 부분 / 그 부분이 누구의 것인가 |
-| 실제 구성 | 이번에 쓰인 부품과 출처의 조합 |
+| 고른 규칙 / 실제 구성 / 쓰인 매체 | 플레이어가 아는 것 / 실제로 도는 부품의 조합 / 그것이 일어난 바탕 |
 
 ## 속성 번호
 
@@ -61,7 +62,12 @@ docs/meta-spec/
 | R1~R19, P1~P6 | 판정 규칙의 판, 시도와 기록 | [구동기 속성](beatoraja/engine-attributes.md) |
 | C, F, V, T, W, K, X | 설정, 저장 파일, 화면, 시도, 뒤에서 하는 일, 자원, 바깥 연결 | [본체 속성](beatoraja/host-attributes.md) |
 | G1~G8, N1~N11 | 조건의 범주, 조건을 적을 때의 세부 속성 | [행동과 조건](method/action-conditions.md) |
-| M1~M7 | 메타 범주의 빈칸에서 나온 후보 | [메타 범주](foundation/meta-categories.md) |
+| M1~M10 | 메타 범주의 빈칸에서 나온 후보 | [메타 범주](foundation/meta-categories.md) |
+
+## 기존 문서와의 관계
+
+- 이 폴더는 기존 `docs/`와 따로 둔다. 기존 문서는 고치지 않고 근거로만 가리킨다.
+- 기존 문서나 코드 주석에서 어긋난 곳은 [확인 기록](verification.md) 2절에 모았다. 고칠지는 따로 정한다.
 
 ## 고칠 때
 

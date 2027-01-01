@@ -37,7 +37,7 @@
 | 14 | 주 규칙은 시작 전에 확정되고 대체 이유가 남는다 | `P PrimaryScoringSelection.java:13-14, 82-126` | 시험 `T PrimaryScoringTest.java:82-88` |
 | 15 | 옛 리플레이와 판 번호가 다른 리플레이는 beatoraja로 재생 | `P PrimaryScoringSelection.java:38-43` | 시험 `T PrimaryScoringTest.java:110-117` |
 | 16 | IR에는 beatoraja 결과만 보낸다 | `result/MusicResult.java:307, 325-343` | 코드 |
-| 17 | 점수 DB에는 규칙 판 번호가 없다 | `src`와 `test`에서 `ruleversion`, `rule_version`, `engineversion` 검색. 리플레이에서만 나옴. 점수 표의 열 정의도 모두 읽음(`score/ScoreDatabaseAccessor.java:72-100`) | 코드 |
+| 17 | 점수 DB에는 규칙 판 번호가 없다 | `src`와 `test`에서 `ruleversion`, `rule_version`, `engineversion` 검색. 리플레이에서만 나옴. 최고 기록 표의 열 정의도 모두 읽음(`score/ScoreDatabaseAccessor.java:72-100`) | 코드 |
 | 18 | master와 dev의 판정 폭·게이지 숫자·노트 선택이 같다 | 두 판의 JudgeProperty, GaugeProperty, GrooveGauge, JudgeManager, LunaticRave2Rules·JudgeManager, AngolmoisEngine·Chart, PulsusNoteRules·GrooveGauge를 `git diff`로 비교 | 코드 |
 | 19 | `#DEFEXRANK 100`은 RANK 2와 같다 | `P BMSPlayerRule.java:132` | 시험 `T judge/LunaticRave2ComparisonTest.java:258-262`(표준 규칙이 RANK 2처럼 18 ms에 GR) |
 | 20 | STOP·BPM은 노트 시각에 미리 반영되고 `#SCROLL`은 시각에 영향이 없다 | jbms-parser 소스 `Section.java:299-317, 542-562` | 로컬 소스 사본(`9c990466`)을 읽음. 배포에 든 `lib/jbms-parser.jar`와 같은 판인지는 **미확인** |
@@ -103,7 +103,7 @@
 | `gauge2P = -1`이 두 뜻 | `score/ReplayData.java:59-61`, `P PlayResultBuilder.java:105` | 코드 |
 | `scoringFrameUs = 0`이 두 뜻 | `P PlayResultBuilder.java:128`, `score/ReplayData.java:67` | 코드 |
 | `scoringRuleVersion` 기본값 1 | `score/ReplayData.java:66`. 옛 기록은 규칙 ID가 없어 먼저 걸러진다(`P PrimaryScoringSelection.java:39-41`) | 코드 |
-| 점수 표에 규칙 ID, 판, 만점 열이 없음 | `score/ScoreDatabaseAccessor.java:72-100` | 코드 |
+| 최고 기록 표에 규칙 ID, 판, 만점 열이 없음. 플레이마다의 기록에는 규칙 이름과 장치 종류가 있음 | `score/ScoreDatabaseAccessor.java:72-100`, `score/ScoreDataLogDatabaseAccessor.java:78-82, 117-119` | 코드 |
 | 만점은 플레이 때 계산 | `P PrimaryScoringSelection.java:16-31` | 코드 |
 
 ### 곡과 묶음
@@ -161,7 +161,24 @@
 | 사이버미디어 모델의 네 요소와 대상·과정의 구별 | Aarseth & Calleja 2015, 6절 | 원문 읽음 |
 | 네 층과 열두 하위 층, 메커닉과 규칙의 구별 | Aarseth & Grabarczyk 2018, 모델 소개와 마지막 사례 | 원문 읽음 |
 | 두 모델을 beatoraja에 놓은 것 | 이 명세의 해석 | 해석. 다른 사람이 검토하지 않음 |
+| 같은 기호와 기계 체계라도 매체가 다르면 플레이가 달라짐 | Aarseth & Calleja 2015, 6.3절 | 원문 읽음 |
+| Angolmois의 1 ms 프레임은 원본의 SDL 읽기를 바꾼 것 | `J AngolmoisEngine.java:7-10` | 코드 주석 |
+| LR2 판정기는 LR2가 읽던 방식대로 1 ms마다 처리 | `J LunaticRave2JudgeManager.java:16-18` | 코드 주석 |
+| 장치 종류는 배정한 키 수로 정해짐 | `input/BMSPlayerInputProcessor.java:418-432` | 코드 |
+| 화면 주기에 따라 판정 시각이 뭉칠 수 있음 | `docs/windows-keyboard-timing.md`, `docs/keyboard-events.md` | 문서. 재지 않음 |
 | 실패 화면의 길이는 스킨이 정함 | `P BMSPlayer.java:642, 845`, `P skin/PlaySkin.java:122` | 코드 |
+
+### 판이 바뀌어도 그대로인 것
+
+옛 커밋 `641d7d07`에서 알려진 동작을 기준 커밋에서 다시 확인했다.
+
+| 동작 | 지금 | 근거 |
+|---|---|---|
+| HCN 간격 200000 µs | 그대로 | `J JudgeManager.java:30` |
+| 게이지가 0이면 실패, 기준 이상이면 클리어 | 그대로이나 규칙마다 달라졌다(LR2 2 미만, Pulsus 중단 없음) | `J AbstractGrooveGauge.java:251-257` |
+| 생존→NORMAL 전환은 함께 계산하던 NORMAL 값을 쓴다 | 그대로 | `J GaugeAutoShift.java:23-27` |
+| 재시도 때마다 채보를 다시 해석 | 그대로 | `P BMSPlayer.java:640` |
+| 보조 옵션이면 같은 배치로 재시도 불가 | 그대로이나 BATTLE은 예외 | `P BMSPlayer.java:629-631` |
 
 ## 5. 직접 돌려 볼 사례
 
@@ -247,6 +264,14 @@
 1. **키 수**: 7키 채보와 5키 채보를 하나씩 친다. 둘 다 짧은 롱노트를 넣는다. 기대 결과: 7키에서는 `pulsus`의 총 노트 수가 롱노트 수만큼 많고, 5키에서는 beatoraja와 같다.
 2. **게이지**: 7키에서 게이지를 HARD와 EX HARD로 바꿔 가며 일부러 놓친다. 기대 결과: HARD에서는 0이 되어도 끝나지 않고, EX HARD에서는 beatoraja와 같은 값으로 움직인다.
 3. **키 변환**: 7키 채보를 9키로 바꿔 친다. 기대 결과: 1의 5키와 같은 모습이 된다.
+
+### 사례 7. 물질 매체
+
+같은 키보드, 같은 채보, 같은 규칙으로 한다. 게이지는 NORMAL.
+
+1. **화면 주기**: VSync를 끄고 최대 FPS를 30과 240으로 바꿔 가며 같은 채보를 친다. 볼 것: 판정의 흩어짐이 달라지는지. 정확히 재려면 `docs/windows-keyboard-timing.md`의 방법을 쓴다.
+2. **컨트롤러 방식**: 컨트롤러가 있으면 `controllerBackend`를 `SDL`과 `SDL_ASYNC`로 바꾸고, 최대 FPS 30에서 아주 짧게 여러 번 두드린다. 기대 결과: `SDL`에서 놓치는 누름이 더 많다.
+3. **기록에 남는 장치**: 건반을 대부분 컨트롤러에 배정하고 나머지 하나만 키보드에 배정한 뒤, 키보드로 그 하나만 친다. 기대 결과: 플레이마다의 기록에는 컨트롤러로 남는다.
 
 ## 6. 못 확인한 것
 
